@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.2] - 2026-12-08
+
+### Improvements
+- **Compact icon-only Codex ribbon tabs** -- replaced wide text-heavy ribbons with compact crimson swallowtail icon tabs (Category tag, Filter funnel, Sort bars + arrow) anchored with spine contact shadows, smooth outward hover/focus slide animation, woven gold trim/clasp/icon indicators when a non-default option is active, right-click reverse cycling alongside left-click and Shift-click, and styled hover tooltips with narrator accessibility (`rpg_lore.codex.ribbon.cycle_hint` added across all 60 locales)
+- **Lore Codex UI polish and parchment legibility** -- centered dark-ink header (`#2C1E16`) with ornamental divider; ruled parchment search bar with clickable clear (`×`) button (`rpg_lore.codex.search.clear` added across all 60 locales) and hover highlight on the duplicates toggle; automatic parchment contrast adjustment (`CodexColorUtil`) so bright custom `title_color` values (such as gold/yellow) remain effortlessly legible without mutating dark colors; warm row hover/selection bands with full title-column click targets; crimson wax-seal unread marker; darkened sepia/espresso pagination arrows and page counter with page-turn sound; and consistent tooltip hierarchy across entries, row indicators, ribbons, and duplicate mode
+- **Documentation overhaul** -- reorganized user, server-owner, and pack-author guides under `docs/` and linked them from `README.md`
+
 ## [2.2.1] - 2026-09-20
 
 ### New Features

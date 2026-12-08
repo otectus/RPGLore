@@ -1,0 +1,100 @@
+{
+  "project_slug": "rpg-lore",
+  "project_title": "RPG Lore",
+  "mod_id": "rpg_lore",
+  "publish_to_site": true,
+  "versions": ["1.20.1"],
+  "loaders": ["Forge"],
+  "guides": [
+    {
+      "file": "GETTING_STARTED.md",
+      "slug": "rpg-lore-getting-started",
+      "title": "RPG Lore: Getting Started",
+      "nav_title": "Getting Started",
+      "section": "players",
+      "order": 1,
+      "summary": "Installing RPG Lore on Forge 1.20.1, optional Curios setup, controls and keybinds, and a step-by-step first 10 minutes walkthrough."
+    },
+    {
+      "file": "LORE_BOOKS_AND_READING.md",
+      "slug": "rpg-lore-lore-books-and-reading",
+      "title": "RPG Lore: Lore Books & Reading",
+      "nav_title": "Lore Books & Reading",
+      "section": "players",
+      "order": 2,
+      "summary": "How Lore Books work, custom title pages, tooltips, interactive page links, lecterns, chiseled bookshelves, and world acquisition routes."
+    },
+    {
+      "file": "LORE_CODEX.md",
+      "slug": "rpg-lore-lore-codex",
+      "title": "RPG Lore: The Lore Codex",
+      "nav_title": "The Lore Codex",
+      "section": "players",
+      "order": 3,
+      "summary": "Collecting lore into the soul-bound Lore Codex, banking up to 99 spare copies, extracting physical books, search, ribbons, and shortcuts."
+    },
+    {
+      "file": "COMMANDS.md",
+      "slug": "rpg-lore-commands",
+      "title": "RPG Lore: Commands",
+      "nav_title": "Commands",
+      "section": "pack-makers",
+      "order": 4,
+      "summary": "Complete /rpglore command reference: reloading config books, validating JSON packs, listing definitions, and managing player Codex data."
+    },
+    {
+      "file": "CONFIGURATION.md",
+      "slug": "rpg-lore-configuration",
+      "title": "RPG Lore: Configuration",
+      "nav_title": "Configuration",
+      "section": "pack-makers",
+      "order": 5,
+      "summary": "Complete reference for rpg_lore/server.toml and rpg_lore/client.toml options, defaultconfigs support, drop balancing, and display settings."
+    },
+    {
+      "file": "PACK_AUTHORS.md",
+      "slug": "rpg-lore-pack-authors",
+      "title": "RPG Lore: Pack Authors",
+      "nav_title": "Pack Authors",
+      "section": "pack-makers",
+      "order": 6,
+      "summary": "Authoring JSON lore books across config and datapack layers, mob and boss drops, chest loot tables, advancements, and validation diagnostics."
+    },
+    {
+      "file": "INTERACTIVE_TEXT.md",
+      "slug": "rpg-lore-interactive-text",
+      "title": "RPG Lore: Interactive Text",
+      "nav_title": "Interactive Text",
+      "section": "pack-makers",
+      "order": 7,
+      "summary": "Adding vanilla JSON text components, hover tooltips, clickable links, page jumps, and gated run_command actions to lore book pages."
+    },
+    {
+      "file": "COMPATIBILITY.md",
+      "slug": "rpg-lore-compatibility",
+      "title": "RPG Lore: Compatibility",
+      "nav_title": "Compatibility",
+      "section": "pack-makers",
+      "order": 8,
+      "summary": "Curios slot integration, lectern and bookshelf tags, multiplayer protocol sync, existing worlds, and the Java LoreAcquisitionService API."
+    },
+    {
+      "file": "SAVE_FORMAT.md",
+      "slug": "rpg-lore-save-format",
+      "title": "RPG Lore: Save Format",
+      "nav_title": "Save Format",
+      "section": "reference",
+      "order": 9,
+      "summary": "Technical NBT reference for rpg_lore_codex.dat, rpg_lore_tracking.dat, v1-to-v2 save migration, and Lore Book and Codex item tags."
+    },
+    {
+      "file": "FAQ.md",
+      "slug": "rpg-lore-faq",
+      "title": "RPG Lore: FAQ and Troubleshooting",
+      "nav_title": "FAQ & Troubleshooting",
+      "section": "players",
+      "order": 10,
+      "summary": "Answers to common questions about missing Codex items, spare extraction, mob and chest drop rules, JSON validation, and bug reporting."
+    }
+  ]
+}

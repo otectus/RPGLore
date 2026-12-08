@@ -13,10 +13,12 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import org.lwjgl.glfw.GLFW;
@@ -80,11 +82,11 @@ public class LoreCodexScreen extends Screen {
     private static final int COL_TITLE = 19;
 
     // Header rows relative to the top of the text area. Eight entry rows end at
-    // textTop + 143; the page nav row sits at textTop + 147.
-    private static final int ROW_TITLE = 0;
-    private static final int ROW_SEARCH = 12;
-    private static final int ROW_SEPARATOR = 27;
-    private static final int ROW_ENTRIES = 31;
+    // textTop + 144; the page nav row sits at textTop + 147.
+    private static final int ROW_TITLE = -1;
+    private static final int ROW_SEARCH = 13;
+    private static final int ROW_SEPARATOR = 28;
+    private static final int ROW_ENTRIES = 32;
 
     // Duplicate-mode toggle icons (12x12, hover variant one row below)
     private static final int TOGGLE_STORE_U = 190;
@@ -93,26 +95,31 @@ public class LoreCodexScreen extends Screen {
     private static final int TOGGLE_HOVER_DIFF = 12;
     private static final int TOGGLE_SIZE = 12;
 
-    // Search magnifier glyph
+    // Search magnifier & clear (x) glyphs
     private static final int MAG_U = 220;
     private static final int MAG_V = 1;
     private static final int MAG_SIZE = 8;
+    private static final int CLEAR_U = 230;
+    private static final int CLEAR_V = 1;
+    private static final int CLEAR_HOVER_V = 10;
+    private static final int CLEAR_SIZE = 8;
 
     // Ribbon tabs sticking out of the book's right edge
-    private static final int RIBBON_TUCK = 3;
-    private static final int RIBBON_GAP = 2;
-    private static final int RIBBON_TOP = 9;
-    private static final int RIBBON_MAX_TEXT = 96;
+    private static final int RIBBON_GAP = 4;
+    private static final int RIBBON_TOP = 12;
 
     // Colors for parchment readability
-    private static final int COLOR_TITLE = 0x3B2507;
-    private static final int COLOR_TEXT = 0x4A3520;
-    private static final int COLOR_SUBTLE = 0x7A6A58;
-    private static final int COLOR_UNCOLLECTED = 0x8A7A68;
-    private static final int COLOR_LINK = 0x1A4A6B;
-    private static final int COLOR_LINK_HOVER = 0x0A2A4B;
-    private static final int COLOR_COPY = 0x6B4A1A;
-    private static final int COLOR_SELECTION = 0x28000000;
+    private static final int COLOR_TITLE = 0x2C1E16;
+    private static final int COLOR_TEXT = 0x352416;
+    private static final int COLOR_TEXT_HOVER = 0x20140B;
+    private static final int COLOR_SUBTLE = 0x5C4636;
+    private static final int COLOR_SEARCH_HINT = 0x7A6652;
+    private static final int COLOR_UNCOLLECTED = 0x6E5D4D;
+    private static final int COLOR_ROW_HOVER = 0x186B4C2A;
+    private static final int COLOR_ROW_SELECTED = 0x246B4C2A;
+    private static final int COLOR_ROW_SELECTED_HOVER = 0x2C6B4C2A;
+    private static final int COLOR_ACCENT_HOVER = 0x708A5A1A;
+    private static final int COLOR_ACCENT_SELECTED = 0xBB8A5A1A;
 
     /** Category cycle value standing for "every category". */
     private static final String CATEGORY_ALL = "";
@@ -125,8 +132,9 @@ public class LoreCodexScreen extends Screen {
     private ImageButton toggleButton;
     private EditBox searchBox;
 
-    // Width of the search box, kept for the underline drawn in render()
-    private int searchWidth;
+    // Right edge of the search field and clear (x) button coordinates
+    private int searchAreaRight;
+    private int clearBtnX, clearBtnY;
 
     // Ribbons render under the book's right border, so they are not renderable widgets
     private final List<RibbonButton<?>> ribbons = new ArrayList<>();
@@ -182,23 +190,30 @@ public class LoreCodexScreen extends Screen {
         super.init();
 
         ribbons.clear();
+        toggleButton = null;
 
         guiLeft = (this.width - BOOK_WIDTH) / 2;
         guiTop = (this.height - BOOK_HEIGHT) / 2;
         textLeft = guiLeft + PARCHMENT_X + TEXT_PADDING;
         textTop = guiTop + PARCHMENT_Y + TEXT_PADDING;
 
-        // The magnifier glyph occupies the first 10px of the search row
-        searchWidth = (data.allowDuplicatePrevention ? TEXT_WIDTH - TOGGLE_SIZE - 2 : TEXT_WIDTH) - 10;
+        int searchY = textTop + ROW_SEARCH;
+        searchAreaRight = data.allowDuplicatePrevention
+                ? textLeft + TEXT_WIDTH - TOGGLE_SIZE - 4
+                : textLeft + TEXT_WIDTH;
+        clearBtnX = searchAreaRight - CLEAR_SIZE;
+        clearBtnY = searchY + 2;
+        // Magnifier (11px on the left) + clear button (9px on the right) frame the text field
+        int searchWidth = Math.max(20, (clearBtnX - 1) - (textLeft + 11));
 
-        // Search box: unbordered so it sits on the parchment instead of on a vanilla frame
-        searchBox = new EditBox(this.font, textLeft + 10, textTop + ROW_SEARCH, searchWidth, 12,
+        // Search box: unbordered so it sits directly on the ruled parchment line
+        searchBox = new EditBox(this.font, textLeft + 11, searchY + 2, searchWidth, 10,
                 Component.translatable("rpg_lore.codex.search.hint"));
         searchBox.setBordered(false);
         searchBox.setMaxLength(64);
-        searchBox.setTextColor(COLOR_TEXT);
+        searchBox.setTextColor(COLOR_TITLE);
         searchBox.setHint(Component.translatable("rpg_lore.codex.search.hint")
-                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(COLOR_SUBTLE))));
+                .withStyle(Style.EMPTY.withItalic(true).withColor(TextColor.fromRgb(COLOR_SEARCH_HINT))));
         searchBox.setValue(viewState.query());
         searchBox.setResponder(value -> {
             if (!value.equals(viewState.query())) {
@@ -211,7 +226,7 @@ public class LoreCodexScreen extends Screen {
         // Toggle duplicate prevention button (small square, right of the search box)
         if (data.allowDuplicatePrevention) {
             int toggleX = textLeft + TEXT_WIDTH - TOGGLE_SIZE;
-            toggleButton = new ImageButton(toggleX, textTop + ROW_SEARCH, TOGGLE_SIZE, TOGGLE_SIZE,
+            toggleButton = new ImageButton(toggleX, searchY, TOGGLE_SIZE, TOGGLE_SIZE,
                     data.preventDuplicates ? TOGGLE_GROUND_U : TOGGLE_STORE_U, TOGGLE_V,
                     TOGGLE_HOVER_DIFF, CODEX_TEXTURE, 256, 256,
                     // Idempotent set: ask for the opposite of the mode we are showing
@@ -226,9 +241,9 @@ public class LoreCodexScreen extends Screen {
         // Page nav button positions (drawn manually as texture sprites, hit-tested in mouseClicked)
         int navY = guiTop + PARCHMENT_Y + PARCHMENT_HEIGHT - BTN_SPRITE_H - 2;
         int parchCenterX = guiLeft + PARCHMENT_X + PARCHMENT_WIDTH / 2;
-        prevBtnX = parchCenterX - BTN_SPRITE_W - 20;
+        prevBtnX = parchCenterX - BTN_SPRITE_W - 22;
         prevBtnY = navY;
-        nextBtnX = parchCenterX + 20;
+        nextBtnX = parchCenterX + 22;
         nextBtnY = navY;
 
         applyFilter();
@@ -237,14 +252,12 @@ public class LoreCodexScreen extends Screen {
     // --- Header widgets ---
 
     /**
-     * Builds the three ribbon tabs. Their root is tucked under the book's right
-     * border, so they are registered with addWidget and rendered by hand before
-     * the book blit rather than by super.render().
+     * Builds the three compact icon ribbon tabs along the book's right edge.
+     * Their root tucks behind the leather cover, so they are registered with
+     * addWidget and rendered by hand before the book blit rather than by super.render().
      */
     private void buildRibbons() {
-        int x = guiLeft + BOOK_WIDTH - RIBBON_TUCK;
-        // Whatever the ribbon can spend on text without running off the screen edge
-        int maxTextWidth = Math.max(20, Math.min(RIBBON_MAX_TEXT, this.width - x - 4 - 3 - 3 - 6 - 2));
+        int x = guiLeft + BOOK_WIDTH;
 
         List<String> categories = new ArrayList<>();
         categories.add(CATEGORY_ALL);
@@ -260,23 +273,24 @@ public class LoreCodexScreen extends Screen {
             viewState = viewState.withCategory(null);
         }
 
-        addRibbon(new RibbonButton<String>(this.font, x, ribbonY(0), maxTextWidth, categories, initialCategory,
+        addRibbon(new RibbonButton<String>(x, ribbonY(0), RibbonButton.RibbonIcon.CATEGORY,
+                categories, initialCategory, CATEGORY_ALL,
                 "rpg_lore.codex.ribbon.category", LoreCodexScreen::ribbonCategoryLabel,
                 (btn, value) -> {
                     viewState = viewState.withCategory(CATEGORY_ALL.equals(value) ? null : value);
                     applyFilter();
                 }));
 
-        addRibbon(new RibbonButton<CodexViewState.Filter>(this.font, x, ribbonY(1), maxTextWidth,
-                List.of(CodexViewState.Filter.values()), viewState.filter(),
+        addRibbon(new RibbonButton<CodexViewState.Filter>(x, ribbonY(1), RibbonButton.RibbonIcon.FILTER,
+                List.of(CodexViewState.Filter.values()), viewState.filter(), CodexViewState.Filter.ALL,
                 "rpg_lore.codex.ribbon.filter", LoreCodexScreen::filterLabel,
                 (btn, value) -> {
                     viewState = viewState.withFilter(value);
                     applyFilter();
                 }));
 
-        addRibbon(new RibbonButton<CodexViewState.Sort>(this.font, x, ribbonY(2), maxTextWidth,
-                List.of(CodexViewState.Sort.values()), viewState.sort(),
+        addRibbon(new RibbonButton<CodexViewState.Sort>(x, ribbonY(2), RibbonButton.RibbonIcon.SORT,
+                List.of(CodexViewState.Sort.values()), viewState.sort(), CodexViewState.Sort.DEFAULT,
                 "rpg_lore.codex.ribbon.sort", LoreCodexScreen::sortLabel,
                 (btn, value) -> {
                     viewState = viewState.withSort(value);
@@ -317,16 +331,18 @@ public class LoreCodexScreen extends Screen {
 
     private Component duplicatesTooltip() {
         Component mode = data.preventDuplicates
-                ? Component.translatable("rpg_lore.codex.duplicates.ground")
-                : Component.translatable("rpg_lore.codex.duplicates.store");
+                ? Component.translatable("rpg_lore.codex.duplicates.ground").withStyle(ChatFormatting.YELLOW)
+                : Component.translatable("rpg_lore.codex.duplicates.store").withStyle(ChatFormatting.GREEN);
         return Component.translatable("rpg_lore.codex.duplicates.label")
-                .withStyle(ChatFormatting.WHITE)
                 .append(": ")
+                .withStyle(ChatFormatting.GOLD)
                 .append(mode)
                 .append("\n")
-                .append(Component.translatable("rpg_lore.codex.duplicates.tooltip.store"))
+                .append(Component.translatable("rpg_lore.codex.duplicates.tooltip.store")
+                        .withStyle(ChatFormatting.GRAY))
                 .append("\n")
-                .append(Component.translatable("rpg_lore.codex.duplicates.tooltip.ground"));
+                .append(Component.translatable("rpg_lore.codex.duplicates.tooltip.ground")
+                        .withStyle(ChatFormatting.GRAY));
     }
 
     // --- List pipeline ---
@@ -372,19 +388,51 @@ public class LoreCodexScreen extends Screen {
 
         int parchCenterX = guiLeft + PARCHMENT_X + PARCHMENT_WIDTH / 2;
 
-        // Search row furniture: magnifier glyph and a hairline underline
-        graphics.blit(CODEX_TEXTURE, textLeft, textTop + ROW_SEARCH + 2, MAG_U, MAG_V, MAG_SIZE, MAG_SIZE);
-        graphics.fill(textLeft, textTop + ROW_SEARCH + 11,
-                textLeft + 10 + searchWidth, textTop + ROW_SEARCH + 12, 0x50000000);
-
-        // Title
+        // Title and centered ornamental hairline divider
         int titleWidth = this.font.width(styledTitle);
         graphics.drawString(this.font, styledTitle, parchCenterX - titleWidth / 2,
                 textTop + ROW_TITLE, COLOR_TITLE, false);
+        int divY = textTop + 9;
+        graphics.fill(parchCenterX - 38, divY, parchCenterX - 24, divY + 1, 0x305A4028);
+        graphics.fill(parchCenterX - 24, divY, parchCenterX - 4, divY + 1, 0x685A4028);
+        graphics.fill(parchCenterX + 5, divY, parchCenterX + 25, divY + 1, 0x685A4028);
+        graphics.fill(parchCenterX + 25, divY, parchCenterX + 39, divY + 1, 0x305A4028);
+        // Tiny central diamond flourish
+        graphics.fill(parchCenterX, divY - 1, parchCenterX + 1, divY + 2, 0x955A4028);
+        graphics.fill(parchCenterX - 1, divY, parchCenterX + 2, divY + 1, 0x955A4028);
 
-        // Separator line
+        // Search row furniture: soft parchment recess, ruled ink underline, magnifier, and clear (x)
+        int searchY = textTop + ROW_SEARCH;
+        boolean searchHovered = mouseX >= textLeft - 1 && mouseX < searchAreaRight + 1
+                && mouseY >= searchY && mouseY < searchY + 12;
+        boolean searchFocused = searchBox != null && searchBox.isFocused();
+        graphics.fill(textLeft - 1, searchY, searchAreaRight + 1, searchY + 11,
+                (searchFocused || searchHovered) ? 0x1B6B4C2A : 0x0F6B4C2A);
+        graphics.fill(textLeft - 1, searchY + 11, searchAreaRight + 1, searchY + 12,
+                searchFocused ? 0xB83B281A : 0x685A4028);
+        graphics.blit(CODEX_TEXTURE, textLeft + 1, searchY + 2, MAG_U, MAG_V, MAG_SIZE, MAG_SIZE);
+        if (searchBox != null && !searchBox.getValue().isEmpty()) {
+            boolean hoverClear = isHoveringClear(mouseX, mouseY);
+            if (hoverClear) {
+                graphics.fill(clearBtnX - 1, clearBtnY - 1,
+                        clearBtnX + CLEAR_SIZE + 1, clearBtnY + CLEAR_SIZE + 1, 0x186B4C2A);
+            }
+            graphics.blit(CODEX_TEXTURE, clearBtnX, clearBtnY,
+                    CLEAR_U, hoverClear ? CLEAR_HOVER_V : CLEAR_V, CLEAR_SIZE, CLEAR_SIZE);
+        }
+
+        if (toggleButton != null && toggleButton.isHoveredOrFocused()) {
+            graphics.fill(toggleButton.getX() - 1, toggleButton.getY() - 1,
+                    toggleButton.getX() + TOGGLE_SIZE + 1, toggleButton.getY() + TOGGLE_SIZE + 1,
+                    0x1A6B4C2A);
+        }
+
+        // Ruled ink separator between header and entries
         int sepY = textTop + ROW_SEPARATOR;
-        graphics.fill(textLeft + 4, sepY, textLeft + TEXT_WIDTH - 4, sepY + 1, 0x40000000);
+        graphics.fill(textLeft + 2, sepY, textLeft + 10, sepY + 1, 0x245A4028);
+        graphics.fill(textLeft + 10, sepY, textLeft + TEXT_WIDTH - 10, sepY + 1, 0x555A4028);
+        graphics.fill(textLeft + TEXT_WIDTH - 10, sepY, textLeft + TEXT_WIDTH - 2, sepY + 1, 0x245A4028);
+        graphics.fill(textLeft + 6, sepY + 1, textLeft + TEXT_WIDTH - 6, sepY + 2, 0x35FFFDF6);
 
         // Book entries
         entryRegions.clear();
@@ -419,8 +467,22 @@ public class LoreCodexScreen extends Screen {
 
     private void renderEntry(GuiGraphics graphics, int x, int y,
                              CodexEntryView entry, int mouseX, int mouseY) {
-        if (entry.id().equals(viewState.selectedId())) {
-            graphics.fill(x - 2, y - 1, x + TEXT_WIDTH + 2, y + ENTRY_HEIGHT - 3, COLOR_SELECTION);
+        int bandBottom = y + ENTRY_HEIGHT - 1;
+        boolean rowSelected = entry.id().equals(viewState.selectedId());
+        boolean rowHovered = mouseX >= x - 3 && mouseX < x + TEXT_WIDTH + 3
+                && mouseY >= y && mouseY < bandBottom;
+
+        if (rowSelected || rowHovered) {
+            int bg = rowSelected
+                    ? (rowHovered ? COLOR_ROW_SELECTED_HOVER : COLOR_ROW_SELECTED)
+                    : COLOR_ROW_HOVER;
+            graphics.fill(x - 3, y, x + TEXT_WIDTH + 3, bandBottom, bg);
+            graphics.fill(x - 3, y, x - 2, bandBottom,
+                    rowSelected ? COLOR_ACCENT_SELECTED : COLOR_ACCENT_HOVER);
+            if (rowSelected) {
+                graphics.fill(x - 2, y, x + TEXT_WIDTH + 3, y + 1, 0x288A5A1A);
+                graphics.fill(x - 2, bandBottom - 1, x + TEXT_WIDTH + 3, bandBottom, 0x288A5A1A);
+            }
         }
 
         int indicatorY = y + 2;
@@ -433,9 +495,18 @@ public class LoreCodexScreen extends Screen {
 
         // Favorite star (collected rows only)
         if (entry.collected()) {
+            int starX = x + COL_STAR;
+            boolean hoverStar = mouseX >= starX - 1 && mouseX < starX + IND_SIZE + 1
+                    && mouseY >= indicatorY - 1 && mouseY < indicatorY + IND_SIZE + 1;
+            if (hoverStar) {
+                graphics.fill(starX - 1, indicatorY - 1,
+                        starX + IND_SIZE + 1, indicatorY + IND_SIZE + 1, 0x1E6B4C2A);
+            }
             blitIndicator(graphics, entry.favorite() ? IND_STAR_FULL_U : IND_STAR_OUTLINE_U,
-                    x + COL_STAR, indicatorY);
-            entryRegions.add(indicatorRegion(x + COL_STAR, indicatorY, entry.id(), EntryAction.FAVORITE));
+                    starX, indicatorY);
+            entryRegions.add(new EntryRegion(starX - 1, indicatorY - 1,
+                    starX + IND_SIZE + 1, indicatorY + IND_SIZE + 1,
+                    entry.id(), EntryAction.FAVORITE));
         }
 
         int titleX = x + COL_TITLE;
@@ -446,9 +517,9 @@ public class LoreCodexScreen extends Screen {
             // Open-book icon, right-aligned
             int openX = x + TEXT_WIDTH - IND_SIZE;
             boolean hoverOpen = mouseX >= openX && mouseX < openX + IND_SIZE
-                    && mouseY >= y && mouseY < y + ENTRY_HEIGHT;
+                    && mouseY >= y && mouseY < bandBottom;
             blitIndicator(graphics, hoverOpen ? IND_OPEN_HOVER_U : IND_OPEN_U, openX, indicatorY);
-            entryRegions.add(new EntryRegion(openX, y, openX + IND_SIZE, y + ENTRY_HEIGHT,
+            entryRegions.add(new EntryRegion(openX, y, openX + IND_SIZE, bandBottom,
                     entry.id(), EntryAction.OPEN));
             iconsLeft = openX;
 
@@ -457,8 +528,14 @@ public class LoreCodexScreen extends Screen {
             if (data.allowCopy) {
                 boolean hasSpares = entry.spares() > 0;
                 int copyX = copyIconX(x);
+                boolean hoverCopy = hasSpares && mouseX >= copyX - 1 && mouseX < copyX + IND_SIZE + 1
+                        && mouseY >= indicatorY - 1 && mouseY < indicatorY + IND_SIZE + 1;
+                if (hoverCopy) {
+                    graphics.fill(copyX - 1, indicatorY - 1,
+                            copyX + IND_SIZE + 1, indicatorY + IND_SIZE + 1, 0x1E6B4C2A);
+                }
                 blitIndicator(graphics, hasSpares ? IND_COPY_U : IND_COPY_GREY_U, copyX, indicatorY);
-                entryRegions.add(new EntryRegion(copyX, y, copyX + IND_SIZE, y + ENTRY_HEIGHT,
+                entryRegions.add(new EntryRegion(copyX, y, copyX + IND_SIZE, bandBottom,
                         entry.id(), hasSpares ? EntryAction.COPY : EntryAction.NONE));
                 iconsLeft = copyX;
             }
@@ -470,10 +547,11 @@ public class LoreCodexScreen extends Screen {
         if (entry.collected() || (data.revealUncollectedNames && !entry.title().isEmpty())) {
             int color = COLOR_UNCOLLECTED;
             if (entry.collected()) {
-                color = COLOR_TEXT;
+                color = rowHovered ? COLOR_TEXT_HOVER : COLOR_TEXT;
                 if (entry.titleColor() != null) {
                     try {
-                        color = Integer.parseInt(entry.titleColor(), 16);
+                        color = CodexColorUtil.ensureParchmentContrast(
+                                Integer.parseInt(entry.titleColor(), 16));
                     } catch (NumberFormatException ignored) {}
                 }
             }
@@ -482,15 +560,16 @@ public class LoreCodexScreen extends Screen {
                 titleText = this.font.plainSubstrByWidth(titleText,
                         maxTitleWidth - this.font.width("...")).stripTrailing() + "...";
             }
-            graphics.drawString(this.font, titleText, titleX, y + 1, color, false);
+            graphics.drawString(this.font, titleText, titleX, y + 2, color, false);
 
-            // Clickable title region for collected books
+            // Clickable title region across the title column for collected books
             if (entry.collected()) {
-                entryRegions.add(new EntryRegion(titleX, y, titleX + this.font.width(titleText),
-                        y + ENTRY_HEIGHT, entry.id(), EntryAction.READ));
+                int regionRight = Math.max(titleX + this.font.width(titleText), iconsLeft - 2);
+                entryRegions.add(new EntryRegion(titleX, y, regionRight, bandBottom,
+                        entry.id(), EntryAction.READ));
             }
         } else {
-            graphics.drawString(this.font, uncollectedTitle, titleX, y + 1, COLOR_UNCOLLECTED, false);
+            graphics.drawString(this.font, uncollectedTitle, titleX, y + 2, COLOR_UNCOLLECTED, false);
         }
     }
 
@@ -533,16 +612,29 @@ public class LoreCodexScreen extends Screen {
             graphics.blit(CODEX_TEXTURE, nextBtnX, nextBtnY, u, v, BTN_SPRITE_W, BTN_SPRITE_H);
         }
 
-        // Page indicator between buttons
+        // Page indicator centered on the baseline of the pagination arrows
         Component pageLabel = Component.literal((currentPage + 1) + "/" + totalPages)
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(COLOR_SUBTLE)));
         int labelW = this.font.width(pageLabel);
-        graphics.drawString(this.font, pageLabel, parchCenterX - labelW / 2, navY, COLOR_SUBTLE, false);
+        graphics.drawString(this.font, pageLabel, parchCenterX - labelW / 2, navY + 2, COLOR_SUBTLE, false);
     }
 
     // --- Tooltips ---
 
+    private boolean isHoveringClear(int mouseX, int mouseY) {
+        int searchY = textTop + ROW_SEARCH;
+        return mouseX >= clearBtnX - 1 && mouseX < clearBtnX + CLEAR_SIZE + 1
+                && mouseY >= searchY && mouseY < searchY + 12;
+    }
+
     private void renderHoverTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (searchBox != null && !searchBox.getValue().isEmpty() && isHoveringClear(mouseX, mouseY)) {
+            graphics.renderTooltip(this.font,
+                    Component.translatable("rpg_lore.codex.search.clear").withStyle(ChatFormatting.WHITE),
+                    mouseX, mouseY);
+            return;
+        }
+
         // Indicator tooltips win over the row tooltip they sit inside
         for (EntryRegion region : entryRegions) {
             if (!region.contains(mouseX, mouseY)) continue;
@@ -558,14 +650,15 @@ public class LoreCodexScreen extends Screen {
             }
             if (region.action == EntryAction.OPEN) {
                 graphics.renderTooltip(this.font,
-                        Component.translatable("rpg_lore.codex.open_book"), mouseX, mouseY);
+                        Component.translatable("rpg_lore.codex.open_book").withStyle(ChatFormatting.WHITE),
+                        mouseX, mouseY);
                 return;
             }
         }
 
         for (RowLayout row : rowLayouts) {
-            if (mouseX >= textLeft && mouseX < textLeft + TEXT_WIDTH
-                    && mouseY >= row.y && mouseY < row.y + ENTRY_HEIGHT) {
+            if (mouseX >= textLeft - 3 && mouseX < textLeft + TEXT_WIDTH + 3
+                    && mouseY >= row.y && mouseY < row.y + ENTRY_HEIGHT - 1) {
                 graphics.renderComponentTooltip(this.font, entryTooltip(row.entry), mouseX, mouseY);
                 return;
             }
@@ -581,43 +674,44 @@ public class LoreCodexScreen extends Screen {
     private List<Component> entryTooltip(CodexEntryView entry) {
         List<Component> lines = new ArrayList<>();
         if (entry.collected()) {
-            lines.add(Component.literal(entry.title()).withStyle(ChatFormatting.WHITE));
+            lines.add(Component.literal(entry.title()).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
             if (!entry.author().isEmpty()) {
                 lines.add(Component.translatable("rpg_lore.codex.tooltip.author", entry.author())
-                        .withStyle(ChatFormatting.GRAY));
+                        .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
             }
-            addCategoryLine(lines, entry);
+            addCategoryLine(lines, entry, ChatFormatting.GRAY);
             addSeriesLine(lines, entry);
             lines.add(Component.translatable(entry.read()
                     ? "rpg_lore.codex.tooltip.read" : "rpg_lore.codex.tooltip.unread")
-                    .withStyle(ChatFormatting.GRAY));
+                    .withStyle(entry.read() ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
             if (data.allowCopy) {
-                lines.add(sparesTooltip(entry).copy().withStyle(ChatFormatting.GRAY));
+                lines.add(sparesTooltip(entry).copy()
+                        .withStyle(entry.spares() > 0 ? ChatFormatting.AQUA : ChatFormatting.DARK_GRAY));
             }
             lines.add(Component.translatable(entry.favorite()
                     ? "rpg_lore.codex.tooltip.favorite" : "rpg_lore.codex.tooltip.not_favorite")
-                    .withStyle(ChatFormatting.GRAY));
+                    .withStyle(entry.favorite() ? ChatFormatting.GOLD : ChatFormatting.DARK_GRAY));
         } else {
             if (data.revealUncollectedNames && !entry.title().isEmpty()) {
                 lines.add(Component.literal(entry.title()).withStyle(ChatFormatting.GRAY));
             } else {
                 lines.add(Component.translatable("rpg_lore.codex.tooltip.hidden")
-                        .withStyle(ChatFormatting.GRAY));
+                        .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
             }
-            addCategoryLine(lines, entry);
+            addCategoryLine(lines, entry, ChatFormatting.DARK_GRAY);
             if (entry.discoveryHint() != null) {
                 lines.add(Component.translatable("rpg_lore.codex.tooltip.discovery_hint", entry.discoveryHint())
-                        .withStyle(ChatFormatting.DARK_GRAY));
+                        .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
             }
         }
         return lines;
     }
 
-    private void addCategoryLine(List<Component> lines, CodexEntryView entry) {
+    private void addCategoryLine(List<Component> lines, CodexEntryView entry, ChatFormatting color) {
         String category = entry.category();
         if (category != null && !category.isBlank()) {
             lines.add(Component.translatable("rpg_lore.codex.tooltip.category", category)
-                    .withStyle(ChatFormatting.GRAY));
+                    .withStyle(color));
         }
     }
 
@@ -631,13 +725,15 @@ public class LoreCodexScreen extends Screen {
 
     private Component favoriteTooltip(CodexEntryView entry) {
         return Component.translatable(entry.favorite()
-                ? "rpg_lore.codex.favorite.remove" : "rpg_lore.codex.favorite.add");
+                ? "rpg_lore.codex.favorite.remove" : "rpg_lore.codex.favorite.add")
+                .withStyle(entry.favorite() ? ChatFormatting.GOLD : ChatFormatting.WHITE);
     }
 
     private Component sparesTooltip(CodexEntryView entry) {
-        return entry.spares() > 0
+        return (entry.spares() > 0
                 ? Component.translatable("rpg_lore.codex.spares", String.valueOf(entry.spares()))
-                : Component.translatable("rpg_lore.codex.spares.none");
+                : Component.translatable("rpg_lore.codex.spares.none"))
+                .withStyle(entry.spares() > 0 ? ChatFormatting.AQUA : ChatFormatting.GRAY);
     }
 
     @Nullable
@@ -653,21 +749,35 @@ public class LoreCodexScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
+            if (searchBox != null && !searchBox.getValue().isEmpty()
+                    && isHoveringClear((int) mouseX, (int) mouseY)) {
+                searchBox.setValue("");
+                this.setFocused(searchBox);
+                searchBox.setFocused(true);
+                playUiClick();
+                return true;
+            }
+
             // Check page nav sprite buttons
             if (viewState.page() > 0 && mouseX >= prevBtnX && mouseX < prevBtnX + BTN_SPRITE_W
                     && mouseY >= prevBtnY && mouseY < prevBtnY + BTN_SPRITE_H) {
+                unfocusSearch();
                 viewState = viewState.withPage(viewState.page() - 1);
+                playPageTurn();
                 return true;
             }
             if (viewState.page() < totalPages - 1 && mouseX >= nextBtnX && mouseX < nextBtnX + BTN_SPRITE_W
                     && mouseY >= nextBtnY && mouseY < nextBtnY + BTN_SPRITE_H) {
+                unfocusSearch();
                 viewState = viewState.withPage(viewState.page() + 1);
+                playPageTurn();
                 return true;
             }
 
             // Check entry action regions
             for (EntryRegion region : entryRegions) {
                 if (!region.contains((int) mouseX, (int) mouseY)) continue;
+                unfocusSearch();
                 switch (region.action) {
                     case READ, OPEN -> {
                         openBook(region.bookId);
@@ -692,7 +802,43 @@ public class LoreCodexScreen extends Screen {
                 }
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        if (super.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        int searchY = textTop + ROW_SEARCH;
+        if (button == 0 && searchBox != null && mouseX >= textLeft - 1 && mouseX < searchAreaRight + 1
+                && mouseY >= searchY && mouseY < searchY + 12) {
+            this.setFocused(searchBox);
+            searchBox.setFocused(true);
+            return true;
+        }
+        if (button == 0) {
+            unfocusSearch();
+        }
+        return false;
+    }
+
+    private void unfocusSearch() {
+        if (searchBox != null && searchBox.isFocused()) {
+            searchBox.setFocused(false);
+            if (this.getFocused() == searchBox) {
+                this.setFocused(null);
+            }
+        }
+    }
+
+    private void playUiClick() {
+        if (this.minecraft != null) {
+            this.minecraft.getSoundManager().play(
+                    SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        }
+    }
+
+    private void playPageTurn() {
+        if (this.minecraft != null) {
+            this.minecraft.getSoundManager().play(
+                    SimpleSoundInstance.forUI(SoundEvents.BOOK_PAGE_TURN, 1.0F));
+        }
     }
 
     @Override

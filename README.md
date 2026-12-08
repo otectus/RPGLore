@@ -33,6 +33,17 @@ A data-driven lore book mod for Minecraft Forge 1.20.1. Define custom books via 
 - Java 17
 - Curios API 5.4.7+ (optional -- enables a dedicated Codex equipment slot)
 
+## Documentation
+
+Full guides for players, server owners, and pack makers live in the [documentation hub](docs/README.md):
+
+- [Getting Started](docs/GETTING_STARTED.md) — installation, controls, and your first 10 minutes
+- [Lore Books & Reading](docs/LORE_BOOKS_AND_READING.md) — custom title pages, interactive text, lecterns, bookshelves, and acquisition routes
+- [The Lore Codex](docs/LORE_CODEX.md) — soul-bound storage, spare banking, copy extraction, search, and ribbon filters
+- [Pack Authors](docs/PACK_AUTHORS.md) — JSON book schema, datapacks, mob/chest/advancement rules, and validation
+- [Configuration](docs/CONFIGURATION.md) & [Commands](docs/COMMANDS.md) — full `server.toml` / `client.toml` and `/rpglore` reference
+- [FAQ & Troubleshooting](docs/FAQ.md) — common questions and diagnostics checklist
+
 ## Getting Started
 
 1. Install the mod in your `mods/` folder.
@@ -361,7 +372,7 @@ Build the mod and run tests:
 
 JUnit tests cover data parsing and save format migration. Forge GameTests cover Codex collection logic and spare-copy handling. Both Curios exclusions are configured in `build.gradle` because the Curios mixin in headless environments causes boot failures that do not affect the mod in actual play.
 
-See `docs/INTERACTIVE_TEXT.md` for creating interactive click events and hover tooltips in lore books, and `docs/SAVE_FORMAT.md` for the Codex save file structure.
+See [docs/INTERACTIVE_TEXT.md](docs/INTERACTIVE_TEXT.md) for creating interactive click events and hover tooltips in lore books, and [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md) for the Codex save file structure.
 
 ## Building from Source
 

@@ -1,25 +1,28 @@
 package com.rpglore.codex;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 /**
- * A red ribbon tab that sticks out of the book's right edge and cycles a value
- * on click. Unlike a CycleButton it spells out role and value in full
- * ("Category: All"), because the ribbon has the width for it.
+ * A compact crimson bookmark tab anchored behind the Codex's right leather edge.
+ * Renders a distinct crisp icon rather than inline text, extends smoothly on
+ * hover/focus, shows a gold trim and clasp pip when set to a non-default value,
+ * and exposes its full localized label and cycling hint via a hover tooltip.
  */
 @OnlyIn(Dist.CLIENT)
 public class RibbonButton<T> extends AbstractButton {
@@ -27,65 +30,80 @@ public class RibbonButton<T> extends AbstractButton {
     private static final ResourceLocation TEX =
             new ResourceLocation("rpg_lore", "textures/gui/codex.png");
 
-    public static final int HEIGHT = 12;
-    /** Pixels of the ribbon root hidden under the book border. */
+    public static final int HEIGHT = 17;
+    /** Base visible width protruding from the book's right edge at rest. */
+    public static final int VISIBLE_WIDTH = 25;
+    /** Outward extension (px) when hovered or keyboard-focused. */
+    public static final int MAX_EXTEND = 4;
+    /** Pixels kept tucked behind the book edge even at full extension. */
     public static final int TUCK = 3;
 
-    // Ribbon sprite: left cap, one-pixel stretched middle, swallowtail end
-    private static final int CAP_U = 170;
-    private static final int CAP_W = 4;
-    private static final int MID_U = 174;
-    private static final int TAIL_U = 175;
-    private static final int TAIL_W = 6;
-    private static final int V_NORMAL = 1;
-    private static final int V_HOVER = 14;
+    // 32x17 swallowtail ribbon sprites in codex.png
+    private static final int SPRITE_U = 170;
+    private static final int SPRITE_W = 32;
+    private static final int SPRITE_H = 17;
+    private static final int V_NORMAL = 32;
+    private static final int V_HOVER = 52;
+    private static final int V_ACTIVE = 72;
+    private static final int V_ACTIVE_HOVER = 92;
 
-    /** Inner padding between the cap/tail and the label. */
-    private static final int PAD = 3;
+    // 10x10 (9x9 glyph + 1px drop-shadow) icon sprites
+    private static final int ICON_SIZE = 10;
+    private static final int ICON_V_DEFAULT = 114;
+    private static final int ICON_V_ACTIVE = 128;
+    private static final int ICON_OFFSET_X = 6;
+    private static final int ICON_OFFSET_Y = 4;
 
-    private static final int COLOR_TEXT = 0xF1E2B8;
+    // Smooth ~90ms slide animation speed (progress units per second)
+    private static final float HOVER_SPEED = 11.0f;
 
-    private final Font font;
+    // Spine contact shadows cast by the book cover onto the tucked ribbon edge
+    private static final int SHADOW_INNER = 0x701A0403;
+    private static final int SHADOW_OUTER = 0x351A0403;
+
+    /** Sprite X offsets in {@code codex.png} for each ribbon icon. */
+    public enum RibbonIcon {
+        CATEGORY(170),
+        FILTER(184),
+        SORT(198);
+
+        final int u;
+
+        RibbonIcon(int u) {
+            this.u = u;
+        }
+    }
+
+    private final RibbonIcon icon;
     private final List<T> values;
+    private final T defaultValue;
     private final String formatKey;
     private final Function<T, Component> valueLabel;
     private final BiConsumer<RibbonButton<T>, T> onChange;
-    private final int textWidth;
 
     private int index;
+    private float hoverProgress;
+    private long lastFrameMs;
 
-    public RibbonButton(Font font, int x, int y, int maxTextWidth, List<T> values, T initial,
+    public RibbonButton(int x, int y, RibbonIcon icon, List<T> values, T initial, T defaultValue,
                         String formatKey, Function<T, Component> valueLabel,
                         BiConsumer<RibbonButton<T>, T> onChange) {
-        super(x, y, widthFor(font, values, maxTextWidth, formatKey, valueLabel), HEIGHT,
+        super(x, y, VISIBLE_WIDTH, HEIGHT,
                 Component.translatable(formatKey, valueLabel.apply(initial)));
-        this.font = font;
+        this.icon = icon;
         this.values = values;
+        this.defaultValue = defaultValue;
         this.formatKey = formatKey;
         this.valueLabel = valueLabel;
         this.onChange = onChange;
-        this.textWidth = textWidthFor(font, values, maxTextWidth, formatKey, valueLabel);
 
         int initialIndex = values.indexOf(initial);
         this.index = initialIndex < 0 ? 0 : initialIndex;
-        setTooltip(Tooltip.create(labelOf(getValue())));
+        setMessage(plainLabelOf(getValue()));
+        updateRibbonTooltip();
     }
 
-    private static <T> int textWidthFor(Font font, List<T> values, int maxTextWidth,
-                                        String formatKey, Function<T, Component> valueLabel) {
-        int widest = 0;
-        for (T value : values) {
-            widest = Math.max(widest, font.width(Component.translatable(formatKey, valueLabel.apply(value))));
-        }
-        return Math.min(widest, maxTextWidth);
-    }
-
-    private static <T> int widthFor(Font font, List<T> values, int maxTextWidth,
-                                    String formatKey, Function<T, Component> valueLabel) {
-        return CAP_W + PAD + textWidthFor(font, values, maxTextWidth, formatKey, valueLabel) + PAD + TAIL_W;
-    }
-
-    private Component labelOf(T value) {
+    private Component plainLabelOf(T value) {
         return Component.translatable(formatKey, valueLabel.apply(value));
     }
 
@@ -93,31 +111,85 @@ public class RibbonButton<T> extends AbstractButton {
         return values.get(index);
     }
 
-    @Override
-    public void onPress() {
-        // Shift walks the cycle backwards, as the vanilla cycle buttons do
-        int step = Screen.hasShiftDown() ? -1 : 1;
+    /** True when this ribbon is set to any state other than its default value. */
+    public boolean isActiveFilter() {
+        return !Objects.equals(getValue(), defaultValue);
+    }
+
+    private void updateRibbonTooltip() {
+        T value = getValue();
+        Component styledValue = valueLabel.apply(value).copy()
+                .withStyle(isActiveFilter() ? ChatFormatting.YELLOW : ChatFormatting.WHITE);
+        var tooltip = Component.translatable(formatKey, styledValue)
+                .withStyle(ChatFormatting.GOLD);
+        if (values.size() > 1) {
+            tooltip = tooltip.append("\n").append(
+                    Component.translatable("rpg_lore.codex.ribbon.cycle_hint")
+                            .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+        }
+        setTooltip(Tooltip.create(tooltip, plainLabelOf(value)));
+    }
+
+    private void cycle(int step) {
+        if (values.size() <= 1) return;
         index = Math.floorMod(index + step, values.size());
         T value = getValue();
-        Component label = labelOf(value);
-        setMessage(label);
-        setTooltip(Tooltip.create(label));
+        setMessage(plainLabelOf(value));
+        updateRibbonTooltip();
         onChange.accept(this, value);
     }
 
     @Override
+    public void onPress() {
+        cycle(Screen.hasShiftDown() ? -1 : 1);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (!this.active || !this.visible) return false;
+        if ((button == 0 || button == 1) && this.clicked(mouseX, mouseY)) {
+            if (values.size() > 1) {
+                this.playDownSound(Minecraft.getInstance().getSoundManager());
+                int step = (button == 1 || Screen.hasShiftDown()) ? -1 : 1;
+                cycle(step);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        int v = isHoveredOrFocused() ? V_HOVER : V_NORMAL;
+        long now = Util.getMillis();
+        float dt = lastFrameMs == 0L ? 0.0f : Math.min((now - lastFrameMs) / 1000.0f, 0.1f);
+        lastFrameMs = now;
 
-        graphics.blit(TEX, getX(), getY(), CAP_U, v, CAP_W, HEIGHT);
-        // One texture pixel stretched across the ribbon body
-        graphics.blit(TEX, getX() + CAP_W, getY(), width - CAP_W - TAIL_W, HEIGHT,
-                (float) MID_U, (float) v, 1, HEIGHT, 256, 256);
-        graphics.blit(TEX, getX() + width - TAIL_W, getY(), TAIL_U, v, TAIL_W, HEIGHT);
+        boolean highlighted = isHoveredOrFocused();
+        float target = highlighted ? 1.0f : 0.0f;
+        if (hoverProgress < target) {
+            hoverProgress = Math.min(target, hoverProgress + dt * HOVER_SPEED);
+        } else if (hoverProgress > target) {
+            hoverProgress = Math.max(target, hoverProgress - dt * HOVER_SPEED);
+        }
 
-        FormattedCharSequence line = font.split(getMessage(), textWidth).stream()
-                .findFirst().orElse(FormattedCharSequence.EMPTY);
-        graphics.drawString(font, line, getX() + CAP_W + PAD, getY() + 2, COLOR_TEXT, false);
+        int extendPx = Math.round(hoverProgress * MAX_EXTEND);
+        this.width = VISIBLE_WIDTH + extendPx;
+
+        boolean activeFilter = isActiveFilter();
+        int v = activeFilter
+                ? (highlighted ? V_ACTIVE_HOVER : V_ACTIVE)
+                : (highlighted ? V_HOVER : V_NORMAL);
+
+        int drawX = getX() - TUCK - MAX_EXTEND + extendPx;
+        graphics.blit(TEX, drawX, getY(), SPRITE_U, v, SPRITE_W, SPRITE_H);
+
+        int iconV = activeFilter ? ICON_V_ACTIVE : ICON_V_DEFAULT;
+        graphics.blit(TEX, getX() + ICON_OFFSET_X + extendPx, getY() + ICON_OFFSET_Y,
+                icon.u, iconV, ICON_SIZE, ICON_SIZE);
+
+        // Grounded spine contact shadow right along the book cover's edge
+        graphics.fill(getX(), getY() + 1, getX() + 1, getY() + HEIGHT - 1, SHADOW_INNER);
+        graphics.fill(getX() + 1, getY() + 1, getX() + 2, getY() + HEIGHT - 1, SHADOW_OUTER);
     }
 
     @Override
