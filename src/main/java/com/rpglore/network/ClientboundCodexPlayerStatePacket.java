@@ -1,37 +1,31 @@
 package com.rpglore.network;
 
+import com.rpglore.RpgLoreMod;
 import com.rpglore.codex.CodexPlayerState;
-import com.rpglore.codex.LoreCodexClientHelper;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * The player's own Codex state (collected entries, read/favorite flags, spare counts
  * and the config flags the UI gates on). Sent on every mutation.
  */
-public class ClientboundCodexPlayerStatePacket {
+public record ClientboundCodexPlayerStatePacket(CodexPlayerState state)
+        implements CustomPacketPayload {
 
-    private final CodexPlayerState state;
+    public static final CustomPacketPayload.Type<ClientboundCodexPlayerStatePacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_player_state"));
 
-    public ClientboundCodexPlayerStatePacket(CodexPlayerState state) {
-        this.state = state;
-    }
+    public static final StreamCodec<FriendlyByteBuf, ClientboundCodexPlayerStatePacket> STREAM_CODEC =
+            StreamCodec.of(
+                    (buf, packet) -> packet.state.write(buf),
+                    buf -> new ClientboundCodexPlayerStatePacket(CodexPlayerState.read(buf))
+            );
 
-    public void encode(FriendlyByteBuf buf) {
-        state.write(buf);
-    }
-
-    public static ClientboundCodexPlayerStatePacket decode(FriendlyByteBuf buf) {
-        return new ClientboundCodexPlayerStatePacket(CodexPlayerState.read(buf));
-    }
-
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> LoreCodexClientHelper.updatePlayerState(state)));
-        ctx.get().setPacketHandled(true);
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 }

@@ -1,25 +1,35 @@
 package com.rpglore.data;
 
 import com.rpglore.RpgLoreMod;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Persists per-player lore book copy counts to the world's data folder.
- * All access is on the server main thread (Forge events, command handlers, enqueueWork).
+ * Persists per-player lore book copy counts to the world's data folder
+ * ({@code data/rpg_lore_tracking.dat}). All access is on the server main thread.
  */
 public class LoreTrackingData extends SavedData {
 
     private static final String DATA_NAME = RpgLoreMod.MODID + "_tracking";
 
+    private static final SavedData.Factory<LoreTrackingData> FACTORY =
+            new SavedData.Factory<>(LoreTrackingData::new, LoreTrackingData::load);
+
     private final Map<UUID, Map<String, Integer>> playerCopies = new HashMap<>();
 
     public LoreTrackingData() {}
+
+    public static LoreTrackingData load(CompoundTag tag, HolderLookup.Provider registries) {
+        return load(tag);
+    }
 
     public static LoreTrackingData load(CompoundTag tag) {
         LoreTrackingData data = new LoreTrackingData();
@@ -41,7 +51,11 @@ public class LoreTrackingData extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag) {
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        return saveToTag(tag);
+    }
+
+    public CompoundTag saveToTag(CompoundTag tag) {
         CompoundTag players = new CompoundTag();
         for (Map.Entry<UUID, Map<String, Integer>> entry : playerCopies.entrySet()) {
             CompoundTag books = new CompoundTag();
@@ -69,26 +83,22 @@ public class LoreTrackingData extends SavedData {
 
     /**
      * Removes tracking entries for book IDs that are no longer loaded.
+     *
+     * @return the players whose tracked copies actually changed.
      */
-    /** @return the players whose tracked copies actually changed. */
-    public java.util.Set<UUID> pruneStaleEntries(java.util.Set<String> validBookIds) {
-        java.util.Set<UUID> pruned = new java.util.HashSet<>();
+    public Set<UUID> pruneStaleEntries(Set<String> validBookIds) {
+        Set<UUID> pruned = new HashSet<>();
         for (Map.Entry<UUID, Map<String, Integer>> entry : playerCopies.entrySet()) {
             if (entry.getValue().keySet().retainAll(validBookIds)) {
                 pruned.add(entry.getKey());
             }
         }
-        // Remove players with no remaining entries
         playerCopies.entrySet().removeIf(e -> e.getValue().isEmpty());
         if (!pruned.isEmpty()) setDirty();
         return pruned;
     }
 
     public static LoreTrackingData getOrCreate(ServerLevel overworld) {
-        return overworld.getDataStorage().computeIfAbsent(
-                LoreTrackingData::load,
-                LoreTrackingData::new,
-                DATA_NAME
-        );
+        return overworld.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
     }
 }

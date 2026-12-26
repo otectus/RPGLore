@@ -1,6 +1,7 @@
 package com.rpglore.codex;
 
 import com.rpglore.RpgLoreMod;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -13,8 +14,8 @@ import javax.annotation.Nullable;
 import java.util.*;
 
 /**
- * Persists per-player Codex collection data to the world's data folder.
- * All access is on the server main thread (Forge events, command handlers, enqueueWork).
+ * Persists per-player Codex collection data to the world's data folder
+ * ({@code data/rpg_lore_codex.dat}). All access is on the server main thread.
  */
 public class CodexTrackingData extends SavedData {
 
@@ -26,8 +27,11 @@ public class CodexTrackingData extends SavedData {
     /** Current save format. Version 1 (implicit, untagged) had no read/favorite/discovery state. */
     private static final int CURRENT_VERSION = 2;
 
+    private static final SavedData.Factory<CodexTrackingData> FACTORY =
+            new SavedData.Factory<>(CodexTrackingData::new, CodexTrackingData::load);
+
     @Nullable
-    private static CodexTrackingData instance;
+    private static volatile CodexTrackingData instance;
 
     private final Map<UUID, PlayerCodexData> playerCodexes = new HashMap<>();
 
@@ -52,6 +56,7 @@ public class CodexTrackingData extends SavedData {
     /**
      * Adds a book to the player's collection, stamping its discovery time.
      * The book starts unread.
+     *
      * @return true if the book was newly added, false if already present
      */
     public boolean addBook(UUID player, String bookId, long gameTime) {
@@ -84,6 +89,7 @@ public class CodexTrackingData extends SavedData {
 
     /**
      * Marks a collected book as read. Uncollected ids are rejected.
+     *
      * @return true if this flipped an unread collected book to read
      */
     public boolean markRead(UUID player, String bookId) {
@@ -107,6 +113,7 @@ public class CodexTrackingData extends SavedData {
 
     /**
      * Sets the favorite flag on a collected book. Uncollected ids are rejected.
+     *
      * @return true if the flag changed
      */
     public boolean setFavorite(UUID player, String bookId, boolean favorite) {
@@ -130,33 +137,18 @@ public class CodexTrackingData extends SavedData {
     }
 
     // --- Spare copy bank ---
-    //
-    // The first absorbed copy of a book becomes a permanent, readable "master"
-    // (tracked in the collected set). Every additional duplicate absorbed is
-    // banked here as a spare copy. Extraction draws this bank down; the master
-    // itself is never extractable.
 
-    /**
-     * @return the number of extractable spare copies banked for this book.
-     */
     public int getCopies(UUID player, String bookId) {
         PlayerCodexData data = playerCodexes.get(player);
         if (data == null) return 0;
         return data.copies(bookId);
     }
 
-    /**
-     * Banks one spare copy of a book (a duplicate the player absorbed).
-     */
     public void addCopy(UUID player, String bookId) {
         PlayerCodexData data = playerCodexes.computeIfAbsent(player, k -> new PlayerCodexData());
         if (data.addCopy(bookId)) setDirty();
     }
 
-    /**
-     * Consumes one banked spare copy (an extraction).
-     * @return true if a spare was available and consumed, false if the bank was empty
-     */
     public boolean consumeCopy(UUID player, String bookId) {
         PlayerCodexData data = playerCodexes.get(player);
         if (data == null) return false;
@@ -165,9 +157,6 @@ public class CodexTrackingData extends SavedData {
         return consumed;
     }
 
-    /**
-     * @return a snapshot of all banked spare copies for the player (bookId -> count).
-     */
     public Map<String, Integer> getCopiesMap(UUID player) {
         PlayerCodexData data = playerCodexes.get(player);
         if (data == null) return Map.of();
@@ -219,14 +208,18 @@ public class CodexTrackingData extends SavedData {
      * Parks a soul-bound Codex in save data until the player respawns.
      * A non-null curioSlot records the Curios slot it was equipped in.
      */
-    public void stashCodex(UUID player, ItemStack stack, @Nullable String curioSlot, int curioIndex) {
+    public void stashCodex(UUID player, ItemStack stack, @Nullable String curioSlot,
+                           int curioIndex, HolderLookup.Provider registries) {
         PlayerCodexData data = playerCodexes.computeIfAbsent(player, k -> new PlayerCodexData());
         if (data.pendingCodex != null) {
             RpgLoreMod.LOGGER.warn("Overwriting existing stashed Codex for {} — duplicate collapsed", player);
         }
 
         CompoundTag stashTag = new CompoundTag();
-        stashTag.put("stack", stack.save(new CompoundTag()));
+        Tag savedStack = stack.saveOptional(registries);
+        if (savedStack instanceof CompoundTag stackCompound) {
+            stashTag.put("stack", stackCompound);
+        }
         if (curioSlot != null) {
             stashTag.putString("curio_slot", curioSlot);
             stashTag.putInt("curio_index", curioIndex);
@@ -240,7 +233,7 @@ public class CodexTrackingData extends SavedData {
      * Removes and returns the stashed Codex, if any.
      */
     @Nullable
-    public StashedCodex popStashedCodex(UUID player) {
+    public StashedCodex popStashedCodex(UUID player, HolderLookup.Provider registries) {
         PlayerCodexData data = playerCodexes.get(player);
         if (data == null || data.pendingCodex == null) return null;
 
@@ -248,7 +241,7 @@ public class CodexTrackingData extends SavedData {
         data.pendingCodex = null;
         setDirty();
 
-        ItemStack stack = ItemStack.of(stashTag.getCompound("stack"));
+        ItemStack stack = ItemStack.parseOptional(registries, stashTag.getCompound("stack"));
         if (stack.isEmpty()) return null;
 
         String curioSlot = stashTag.contains("curio_slot", Tag.TAG_STRING)
@@ -266,12 +259,11 @@ public class CodexTrackingData extends SavedData {
 
     /**
      * Removes collected book entries that are no longer codex-eligible.
-     * Uses the eligible set (not all book IDs) so that books switched to
-     * codexExclude=true are also pruned.
+     *
+     * @return the players whose codex state actually changed.
      */
-    /** @return the players whose codex state actually changed. */
     public Set<UUID> pruneStaleEntries(Set<String> codexEligibleIds) {
-        Set<UUID> pruned = new java.util.HashSet<>();
+        Set<UUID> pruned = new HashSet<>();
         for (Map.Entry<UUID, PlayerCodexData> entry : playerCodexes.entrySet()) {
             if (entry.getValue().retainAll(codexEligibleIds)) {
                 pruned.add(entry.getKey());
@@ -282,6 +274,10 @@ public class CodexTrackingData extends SavedData {
     }
 
     // --- Serialization ---
+
+    public static CodexTrackingData load(CompoundTag tag, HolderLookup.Provider registries) {
+        return load(tag);
+    }
 
     public static CodexTrackingData load(CompoundTag tag) {
         CodexTrackingData data = new CodexTrackingData();
@@ -298,7 +294,11 @@ public class CodexTrackingData extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag) {
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        return saveToTag(tag);
+    }
+
+    public CompoundTag saveToTag(CompoundTag tag) {
         CompoundTag players = new CompoundTag();
         for (Map.Entry<UUID, PlayerCodexData> entry : playerCodexes.entrySet()) {
             players.put(entry.getKey().toString(), PlayerCodexData.save(entry.getValue()));
@@ -309,51 +309,33 @@ public class CodexTrackingData extends SavedData {
     }
 
     public static CodexTrackingData getOrCreate(ServerLevel overworld) {
-        return overworld.getDataStorage().computeIfAbsent(
-                CodexTrackingData::load,
-                CodexTrackingData::new,
-                DATA_NAME
-        );
+        return overworld.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
     }
 
     // --- Internal data class ---
 
-    /**
-     * Per-player state. Fields are private so the collected/read/favorite/discovery
-     * invariants live here instead of at every call site: read and favorite are
-     * always subsets of collected, and removal clears all five structures.
-     */
     private static class PlayerCodexData {
         private final Set<String> collectedBookIds = new HashSet<>();
-        /** Extractable spare copies banked per book id (master copy not counted here). */
         private final Map<String, Integer> bookCopies = new HashMap<>();
-        /** Subset of collected: books the player has opened at least once. */
         private final Set<String> readBookIds = new HashSet<>();
-        /** Subset of collected: books flagged as favorites. */
         private final Set<String> favoriteBookIds = new HashSet<>();
-        /** Game time each book was first collected; absent (or 0) means unknown. */
         private final Map<String, Long> discoveredAt = new HashMap<>();
 
         boolean preventDuplicatePickup = false;
         boolean hasEverReceivedCodex = false;
-        /** Soul-bound Codex parked at death, restored on respawn. */
         @Nullable
         CompoundTag pendingCodex = null;
-
-        // --- Collected ---
 
         boolean isCollected(String bookId) {
             return collectedBookIds.contains(bookId);
         }
 
-        /** Adds a master copy and stamps discovery. The book stays unread. */
         boolean addCollected(String bookId, long gameTime) {
             if (!collectedBookIds.add(bookId)) return false;
             if (gameTime > 0) discoveredAt.put(bookId, gameTime);
             return true;
         }
 
-        /** Drops the book from every structure — collected, spares, read, favorite, discovery. */
         boolean remove(String bookId) {
             boolean changed = collectedBookIds.remove(bookId);
             if (bookCopies.remove(bookId) != null) changed = true;
@@ -363,7 +345,6 @@ public class CodexTrackingData extends SavedData {
             return changed;
         }
 
-        /** Wipes collection state; the initial-grant flag deliberately survives. */
         void clearAll() {
             collectedBookIds.clear();
             bookCopies.clear();
@@ -372,7 +353,6 @@ public class CodexTrackingData extends SavedData {
             discoveredAt.clear();
         }
 
-        /** @return true when any of the five collections actually lost an entry. */
         boolean retainAll(Set<String> keepIds) {
             boolean changed = collectedBookIds.retainAll(keepIds);
             changed |= bookCopies.keySet().retainAll(keepIds);
@@ -389,8 +369,6 @@ public class CodexTrackingData extends SavedData {
         Set<String> collectedView() {
             return Set.copyOf(collectedBookIds);
         }
-
-        // --- Read / favorite / discovery ---
 
         boolean isRead(String bookId) {
             return readBookIds.contains(bookId);
@@ -422,15 +400,13 @@ public class CodexTrackingData extends SavedData {
             return discoveredAt.getOrDefault(bookId, 0L);
         }
 
-        // --- Spare copies ---
-
         int copies(String bookId) {
             return bookCopies.getOrDefault(bookId, 0);
         }
 
         boolean addCopy(String bookId) {
             int current = bookCopies.getOrDefault(bookId, 0);
-            if (current >= MAX_SPARE_COPIES) return false; // already at cap; ignore further duplicates
+            if (current >= MAX_SPARE_COPIES) return false;
             bookCopies.put(bookId, current + 1);
             return true;
         }
@@ -450,8 +426,6 @@ public class CodexTrackingData extends SavedData {
             return Map.copyOf(bookCopies);
         }
 
-        // --- NBT ---
-
         static PlayerCodexData load(CompoundTag playerTag) {
             PlayerCodexData pData = new PlayerCodexData();
 
@@ -460,11 +434,10 @@ public class CodexTrackingData extends SavedData {
                 pData.collectedBookIds.add(collected.getString(i));
             }
 
-            // Spare-copy bank (absent in pre-2.x.x saves -> empty map)
             CompoundTag copies = playerTag.getCompound("copies");
             for (String bookId : copies.getAllKeys()) {
                 int count = copies.getInt(bookId);
-                if (count > 0) pData.bookCopies.put(bookId, count);
+                if (count > 0) pData.bookCopies.put(bookId, Math.min(count, MAX_SPARE_COPIES));
             }
 
             // Version 1 saves have no read state: everything already collected counts

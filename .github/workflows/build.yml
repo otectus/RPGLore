@@ -1,0 +1,134 @@
+name: Build & Test (NeoForge 1.21.1)
+
+on:
+  push:
+    branches: [neoforge-1.21.1]
+  pull_request:
+    branches: [neoforge-1.21.1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & Unit Tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build, static isolation checks, and JUnit tests
+        run: ./gradlew clean build --no-daemon --stacktrace
+
+      - name: Verify production JAR contents and checksum
+        run: |
+          JAR=$(ls build/libs/rpg_lore-neoforge-1.21.1-*.jar | head -n 1)
+          test -f "$JAR"
+          test "$(jar tf "$JAR" | grep -ic gametest || true)" -eq 0
+          test "$(jar tf "$JAR" | grep -c '^assets/rpg_lore/lang/.*\.json$')" -eq 60
+          unzip -p "$JAR" META-INF/neoforge.mods.toml | grep -q 'modId="rpg_lore"'
+          cd build/libs
+          sha256sum rpg_lore-neoforge-1.21.1-*.jar | tee SHA256SUMS.txt
+
+      - name: Upload JUnit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-test-results
+          path: |
+            build/test-results/test/
+            build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload production JAR
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpg-lore-neoforge-1.21.1
+          path: |
+            build/libs/rpg_lore-neoforge-1.21.1-*.jar
+            build/libs/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  gametest-standalone:
+    name: GameTests (Standalone, no Curios)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run standalone headless GameTests
+        run: ./gradlew runGameTestServer --no-daemon --stacktrace
+
+      - name: Verify GameTest summary
+        run: grep -E "All [0-9]+ required tests passed" run-gametest/logs/latest.log
+
+      - name: Upload GameTest logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gametest-standalone-logs
+          path: run-gametest/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+  gametest-curios:
+    name: GameTests (With Curios API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Curios headless GameTests
+        run: ./gradlew runGameTestServer -PwithCuriosRuntime=true --no-daemon --stacktrace
+
+      - name: Verify Curios registration and GameTest summary
+        run: |
+          grep -q "Registered Lore Codex with Curios API" run-gametest-curios/logs/latest.log
+          grep -E "All [0-9]+ required tests passed" run-gametest-curios/logs/latest.log
+
+      - name: Upload Curios GameTest logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gametest-curios-logs
+          path: run-gametest-curios/logs/
+          if-no-files-found: warn
+          retention-days: 14

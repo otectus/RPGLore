@@ -1,20 +1,20 @@
 package com.rpglore.config;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
-public class ClientConfig {
-    public static final ForgeConfigSpec SPEC;
+public final class ClientConfig {
+    public static final ModConfigSpec SPEC;
 
-    public static final ForgeConfigSpec.BooleanValue SHOW_LORE_ID_IN_TOOLTIP;
+    public static final ModConfigSpec.BooleanValue SHOW_LORE_ID_IN_TOOLTIP;
 
     // --- Codex display settings ---
-    public static final ForgeConfigSpec.BooleanValue CODEX_SHOW_NOTIFICATION;
-    public static final ForgeConfigSpec.BooleanValue CODEX_PLAY_SOUND;
-    public static final ForgeConfigSpec.BooleanValue CODEX_REMEMBER_SEARCH;
-    public static final ForgeConfigSpec.BooleanValue CODEX_SHOW_UNREAD_MARKERS;
+    public static final ModConfigSpec.BooleanValue CODEX_SHOW_NOTIFICATION;
+    public static final ModConfigSpec.BooleanValue CODEX_PLAY_SOUND;
+    public static final ModConfigSpec.BooleanValue CODEX_REMEMBER_SEARCH;
+    public static final ModConfigSpec.BooleanValue CODEX_SHOW_UNREAD_MARKERS;
 
     static {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
         builder.comment("Client display settings").push("display");
 

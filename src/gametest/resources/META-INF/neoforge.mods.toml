@@ -1,0 +1,16 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}_gametest"
+version="${mod_version}"
+displayName="RPG Lore GameTests"
+description="Headless GameTest suite for RPG Lore (never shipped in production JARs)."
+
+[[dependencies.${mod_id}_gametest]]
+    modId="${mod_id}"
+    type="required"
+    versionRange="[2.2.2,)"
+    ordering="AFTER"
+    side="BOTH"

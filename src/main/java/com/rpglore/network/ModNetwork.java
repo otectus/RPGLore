@@ -1,97 +1,119 @@
 package com.rpglore.network;
 
-import com.rpglore.RpgLoreMod;
-import net.minecraft.resources.ResourceLocation;
+import com.rpglore.client.ClientPayloadHandler;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkRegistry;
-import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.simple.SimpleChannel;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
-public class ModNetwork {
-    private static SimpleChannel INSTANCE;
-    private static final String PROTOCOL_VERSION = "3";
+/**
+ * Registers all RPG Lore NeoForge 1.21.1 {@link CustomPacketPayload} handlers under
+ * protocol version {@code "3"} (matching Forge 2.2.2 semantics).
+ *
+ * <p>Clientbound handlers are gated through {@link FMLEnvironment#dist} so
+ * {@link ClientPayloadHandler} and client-only screen classes never load on a dedicated server.
+ */
+public final class ModNetwork {
 
-    public static void register() {
-        INSTANCE = NetworkRegistry.newSimpleChannel(
-                new ResourceLocation(RpgLoreMod.MODID, "main"),
-                () -> PROTOCOL_VERSION,
-                PROTOCOL_VERSION::equals,
-                PROTOCOL_VERSION::equals
+    public static final String PROTOCOL_VERSION = "3";
+
+    private ModNetwork() {}
+
+    public static void registerPayloads(final RegisterPayloadHandlersEvent event) {
+        final PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
+
+        // Clientbound (server -> client)
+        registrar.playToClient(
+                ClientboundCodexCatalogPacket.TYPE,
+                ClientboundCodexCatalogPacket.STREAM_CODEC,
+                (payload, ctx) -> {
+                    if (FMLEnvironment.dist.isClient()) {
+                        ClientPayloadHandler.handleCatalog(payload, ctx);
+                    }
+                }
         );
 
-        // Packet ids are fixed and must not be reshuffled without bumping
-        // PROTOCOL_VERSION: 0-4 clientbound, 5-9 serverbound.
+        registrar.playToClient(
+                ClientboundCodexPlayerStatePacket.TYPE,
+                ClientboundCodexPlayerStatePacket.STREAM_CODEC,
+                (payload, ctx) -> {
+                    if (FMLEnvironment.dist.isClient()) {
+                        ClientPayloadHandler.handlePlayerState(payload, ctx);
+                    }
+                }
+        );
 
-        INSTANCE.messageBuilder(ClientboundCodexCatalogPacket.class, 0, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(ClientboundCodexCatalogPacket::encode)
-                .decoder(ClientboundCodexCatalogPacket::decode)
-                .consumerMainThread(ClientboundCodexCatalogPacket::handle)
-                .add();
+        registrar.playToClient(
+                ClientboundCodexOpenBookPacket.TYPE,
+                ClientboundCodexOpenBookPacket.STREAM_CODEC,
+                (payload, ctx) -> {
+                    if (FMLEnvironment.dist.isClient()) {
+                        ClientPayloadHandler.handleOpenBook(payload, ctx);
+                    }
+                }
+        );
 
-        INSTANCE.messageBuilder(ClientboundCodexPlayerStatePacket.class, 1, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(ClientboundCodexPlayerStatePacket::encode)
-                .decoder(ClientboundCodexPlayerStatePacket::decode)
-                .consumerMainThread(ClientboundCodexPlayerStatePacket::handle)
-                .add();
+        registrar.playToClient(
+                ClientboundCodexCollectionEventPacket.TYPE,
+                ClientboundCodexCollectionEventPacket.STREAM_CODEC,
+                (payload, ctx) -> {
+                    if (FMLEnvironment.dist.isClient()) {
+                        ClientPayloadHandler.handleCollectionEvent(payload, ctx);
+                    }
+                }
+        );
 
-        INSTANCE.messageBuilder(ClientboundCodexOpenBookPacket.class, 2, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(ClientboundCodexOpenBookPacket::encode)
-                .decoder(ClientboundCodexOpenBookPacket::decode)
-                .consumerMainThread(ClientboundCodexOpenBookPacket::handle)
-                .add();
+        registrar.playToClient(
+                ClientboundCodexOpenScreenPacket.TYPE,
+                ClientboundCodexOpenScreenPacket.STREAM_CODEC,
+                (payload, ctx) -> {
+                    if (FMLEnvironment.dist.isClient()) {
+                        ClientPayloadHandler.handleOpenScreen(payload, ctx);
+                    }
+                }
+        );
 
-        INSTANCE.messageBuilder(ClientboundCodexCollectionEventPacket.class, 3, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(ClientboundCodexCollectionEventPacket::encode)
-                .decoder(ClientboundCodexCollectionEventPacket::decode)
-                .consumerMainThread(ClientboundCodexCollectionEventPacket::handle)
-                .add();
+        // Serverbound (client -> server; executed on main server thread by default)
+        registrar.playToServer(
+                ServerboundCodexOpenBookPacket.TYPE,
+                ServerboundCodexOpenBookPacket.STREAM_CODEC,
+                ServerboundCodexOpenBookPacket::handle
+        );
 
-        INSTANCE.messageBuilder(ClientboundCodexOpenScreenPacket.class, 4, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(ClientboundCodexOpenScreenPacket::encode)
-                .decoder(ClientboundCodexOpenScreenPacket::decode)
-                .consumerMainThread(ClientboundCodexOpenScreenPacket::handle)
-                .add();
+        registrar.playToServer(
+                ServerboundCodexCopyBookPacket.TYPE,
+                ServerboundCodexCopyBookPacket.STREAM_CODEC,
+                ServerboundCodexCopyBookPacket::handle
+        );
 
-        INSTANCE.messageBuilder(ServerboundCodexOpenBookPacket.class, 5, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(ServerboundCodexOpenBookPacket::encode)
-                .decoder(ServerboundCodexOpenBookPacket::decode)
-                .consumerMainThread(ServerboundCodexOpenBookPacket::handle)
-                .add();
+        registrar.playToServer(
+                ServerboundCodexSetFavoritePacket.TYPE,
+                ServerboundCodexSetFavoritePacket.STREAM_CODEC,
+                ServerboundCodexSetFavoritePacket::handle
+        );
 
-        INSTANCE.messageBuilder(ServerboundCodexCopyBookPacket.class, 6, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(ServerboundCodexCopyBookPacket::encode)
-                .decoder(ServerboundCodexCopyBookPacket::decode)
-                .consumerMainThread(ServerboundCodexCopyBookPacket::handle)
-                .add();
+        registrar.playToServer(
+                ServerboundCodexSetDuplicateModePacket.TYPE,
+                ServerboundCodexSetDuplicateModePacket.STREAM_CODEC,
+                ServerboundCodexSetDuplicateModePacket::handle
+        );
 
-        INSTANCE.messageBuilder(ServerboundCodexSetFavoritePacket.class, 7, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(ServerboundCodexSetFavoritePacket::encode)
-                .decoder(ServerboundCodexSetFavoritePacket::decode)
-                .consumerMainThread(ServerboundCodexSetFavoritePacket::handle)
-                .add();
-
-        INSTANCE.messageBuilder(ServerboundCodexSetDuplicateModePacket.class, 8, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(ServerboundCodexSetDuplicateModePacket::encode)
-                .decoder(ServerboundCodexSetDuplicateModePacket::decode)
-                .consumerMainThread(ServerboundCodexSetDuplicateModePacket::handle)
-                .add();
-
-        INSTANCE.messageBuilder(ServerboundOpenCodexPacket.class, 9, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(ServerboundOpenCodexPacket::encode)
-                .decoder(ServerboundOpenCodexPacket::decode)
-                .consumerMainThread(ServerboundOpenCodexPacket::handle)
-                .add();
+        registrar.playToServer(
+                ServerboundOpenCodexPacket.TYPE,
+                ServerboundOpenCodexPacket.STREAM_CODEC,
+                ServerboundOpenCodexPacket::handle
+        );
     }
 
-    public static <MSG> void sendToServer(MSG msg) {
-        INSTANCE.sendToServer(msg);
+    public static void sendToServer(CustomPacketPayload payload) {
+        PacketDistributor.sendToServer(payload);
     }
 
-    public static <MSG> void sendToPlayer(MSG msg, ServerPlayer player) {
-        // GameTest mock players are placed in the player list with a channel-less
-        // Connection; Forge's distributor reads a channel attribute and would NPE.
-        if (player.connection == null || !player.connection.connection.isConnected()) return;
-        INSTANCE.send(PacketDistributor.PLAYER.with(() -> player), msg);
+    public static void sendToPlayer(CustomPacketPayload payload, ServerPlayer player) {
+        // GameTest mock players use a channel-less Connection; skip network dispatch when disconnected.
+        if (player.connection == null || !player.connection.getConnection().isConnected()) return;
+        PacketDistributor.sendToPlayer(player, payload);
     }
 }

@@ -3,18 +3,16 @@ package com.rpglore.data;
 import com.rpglore.RpgLoreMod;
 import net.minecraft.data.DataGenerator;
 import net.minecraft.data.PackOutput;
-import net.minecraftforge.common.data.ExistingFileHelper;
-import net.minecraftforge.data.event.GatherDataEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.data.ExistingFileHelper;
+import net.neoforged.neoforge.data.event.GatherDataEvent;
 
 /**
- * Wires data-providers into Forge's {@link GatherDataEvent}.
- * Invoked by {@code ./gradlew runData}; outputs land in
- * {@code src/generated/resources}, which {@code build.gradle} adds to the
- * main resource source set.
+ * Wires data-providers into NeoForge's {@link GatherDataEvent}.
+ * Invoked by {@code ./gradlew runData}.
  */
-@Mod.EventBusSubscriber(modid = RpgLoreMod.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = RpgLoreMod.MODID)
 public final class DataGenerators {
 
     private DataGenerators() {}

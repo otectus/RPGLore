@@ -4,14 +4,15 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.rpglore.RpgLoreMod;
 import com.rpglore.acquisition.LoreAcquisitionService;
 import com.rpglore.codex.CodexService;
 import com.rpglore.codex.CodexTrackingData;
 import com.rpglore.codex.LoreCodexItem;
-import com.rpglore.config.LoreBookRegistry;
 import com.rpglore.config.BooksConfigLoader;
+import com.rpglore.config.LoreBookRegistry;
 import com.rpglore.config.LoreCatalogBuilder;
 import com.rpglore.config.LoreReloadReport;
 import com.rpglore.lore.LoreBookDefinition;
@@ -26,7 +27,6 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -59,7 +59,6 @@ public final class RpgLoreCommands {
                                 .then(Commands.argument("targets", EntityArgument.players())
                                         .then(Commands.argument("book_id", ResourceLocationArgument.id())
                                                 .suggests(SUGGEST_BOOK_IDS)
-                                                // H4: Default to not tracking admin gives
                                                 .executes(ctx -> executeGive(ctx, false))
                                                 .then(Commands.argument("track", BoolArgumentType.bool())
                                                         .executes(ctx -> executeGive(ctx, BoolArgumentType.getBool(ctx, "track")))
@@ -79,11 +78,9 @@ public final class RpgLoreCommands {
                                 .requires(source -> source.hasPermission(2))
                                 .executes(RpgLoreCommands::executeList)
                         )
-                        // E5: Self-service collection command (no permission required)
                         .then(Commands.literal("collection")
                                 .executes(RpgLoreCommands::executeCollection)
                         )
-                        // Codex admin commands
                         .then(Commands.literal("codex")
                                 .then(Commands.literal("reset")
                                         .requires(source -> source.hasPermission(2))
@@ -126,7 +123,6 @@ public final class RpgLoreCommands {
     }
 
     private static int executeReload(CommandContext<CommandSourceStack> ctx) {
-        // Only the config layer is rescanned here; datapack definitions change on /reload.
         BooksConfigLoader.ConfigLayerResult configLayer = BooksConfigLoader.loadConfigLayer();
         LoreReloadReport report;
         if (configLayer.catastrophic()) {
@@ -136,7 +132,6 @@ public final class RpgLoreCommands {
             report = LoreCatalogBuilder.rebuild();
         }
 
-        // Prune stale entries and resync all online players
         CodexService service = CodexService.get();
         if (service != null && ctx.getSource().getServer() != null) {
             service.pruneAndResync(ctx.getSource().getServer());
@@ -241,7 +236,6 @@ public final class RpgLoreCommands {
         return 1;
     }
 
-    /** Admin-facing one-liner: which layer a source belongs to and where it lives. */
     private static String describeSource(LoreCatalogBuilder.LayerEntry entry) {
         String kind = entry.source().kind() == LoreBookSource.SourceKind.DATAPACK ? "datapack" : "config";
         return "[" + kind + "] " + entry.source().displayPath();
@@ -255,7 +249,7 @@ public final class RpgLoreCommands {
         }
     }
 
-    private static int executeGive(CommandContext<CommandSourceStack> ctx, boolean track) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int executeGive(CommandContext<CommandSourceStack> ctx, boolean track) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
         String bookId = ResourceLocationArgument.getId(ctx, "book_id").toString();
 
@@ -269,18 +263,16 @@ public final class RpgLoreCommands {
         int count = 0;
 
         for (ServerPlayer player : targets) {
-            ItemStack stack = LoreBookItem.createStack(def);
+            ItemStack stack = LoreBookItem.createStack(def, player.registryAccess());
 
-            // Try to add to inventory; if full, drop on ground
             if (!player.getInventory().add(stack)) {
-                ItemEntity drop = player.drop(stack, false);
-                if (drop != null) {
-                    drop.setNoPickUpDelay();
-                    drop.setThrower(player.getUUID());
-                }
+                ItemEntity drop = new ItemEntity(player.level(),
+                        player.getX(), player.getY(), player.getZ(), stack);
+                drop.setNoPickUpDelay();
+                drop.setThrower(player);
+                player.level().addFreshEntity(drop);
             }
 
-            // H4: Only record for per-player copy tracking if explicitly requested
             if (track) {
                 LoreBookRegistry.recordPlayerReceived(player.getUUID(), def.id());
             }
@@ -326,7 +318,6 @@ public final class RpgLoreCommands {
         return books.size();
     }
 
-    // E5: Self-service collection view (permission level 0)
     private static int executeCollection(CommandContext<CommandSourceStack> ctx) {
         if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
             ctx.getSource().sendFailure(Component.translatable("rpg_lore.command.players_only"));
@@ -342,7 +333,6 @@ public final class RpgLoreCommands {
         Set<String> collected = codexData.getCollectedBooks(player.getUUID());
         Set<String> eligibleIds = LoreBookRegistry.getCodexEligibleIds();
 
-        // Only count collected books that are still eligible
         int eligibleCollected = 0;
         for (String id : collected) {
             if (eligibleIds.contains(id)) eligibleCollected++;
@@ -371,7 +361,7 @@ public final class RpgLoreCommands {
 
     // --- Codex admin commands ---
 
-    private static int executeCodexReset(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int executeCodexReset(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
         CodexService service = CodexService.get();
         if (service == null) {
@@ -391,7 +381,7 @@ public final class RpgLoreCommands {
         return count;
     }
 
-    private static int executeCodexAdd(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int executeCodexAdd(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
         String bookId = ResourceLocationArgument.getId(ctx, "book_id").toString();
 
@@ -421,7 +411,7 @@ public final class RpgLoreCommands {
         return count;
     }
 
-    private static int executeCodexRemove(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int executeCodexRemove(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
         String bookId = ResourceLocationArgument.getId(ctx, "book_id").toString();
 
@@ -443,24 +433,25 @@ public final class RpgLoreCommands {
         return count;
     }
 
-    private static int executeCodexGive(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int executeCodexGive(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
         int count = 0;
 
         CodexService service = CodexService.get();
         for (ServerPlayer player : targets) {
             ItemStack codex = new ItemStack(ModItems.LORE_CODEX.get());
-            // Pre-sync the tooltip cache so a freshly given Codex shows the player's real counts
             if (service != null) {
-                LoreCodexItem.syncItemNbt(codex, service.getTrackingData(), player.getUUID());
+                LoreCodexItem.syncItemSummary(codex, service.getTrackingData(), player.getUUID());
             }
 
             if (!player.getInventory().add(codex)) {
-                ItemEntity drop = player.drop(codex, false);
-                if (drop != null) {
-                    drop.setNoPickUpDelay();
-                    drop.setThrower(player.getUUID());
-                }
+                // Spawn directly rather than calling player.drop(), which triggers the
+                // soul-bound ItemTossEvent guard when the inventory is full.
+                ItemEntity drop = new ItemEntity(player.level(),
+                        player.getX(), player.getY(), player.getZ(), codex);
+                drop.setNoPickUpDelay();
+                drop.setThrower(player);
+                player.level().addFreshEntity(drop);
             }
 
             player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -475,7 +466,7 @@ public final class RpgLoreCommands {
         return count;
     }
 
-    private static int executeCodexStatus(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int executeCodexStatus(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
         CodexTrackingData codexData = CodexTrackingData.getInstance();
         if (codexData == null) {

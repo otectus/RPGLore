@@ -113,7 +113,7 @@ class AcquisitionParserTest {
                 """);
 
         AcquisitionRule.LootTableAcquisition rule = def.lootTableRules().get(0);
-        assertEquals(List.of(new net.minecraft.resources.ResourceLocation("minecraft:chests/simple_dungeon")),
+        assertEquals(List.of(net.minecraft.resources.ResourceLocation.parse("minecraft:chests/simple_dungeon")),
                 rule.lootTables());
         assertEquals(1.0, rule.chance());
         assertEquals(1.0, rule.weight());

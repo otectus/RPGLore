@@ -13,7 +13,7 @@ class ResourceLocationSmokeTest {
 
     @Test
     void resourceLocationParsesModIdNamespace() {
-        ResourceLocation id = new ResourceLocation("rpg_lore:x");
+        ResourceLocation id = ResourceLocation.parse("rpg_lore:x");
         assertEquals("rpg_lore", id.getNamespace());
         assertEquals("x", id.getPath());
     }

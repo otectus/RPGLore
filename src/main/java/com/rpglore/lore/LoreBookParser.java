@@ -106,7 +106,7 @@ public final class LoreBookParser {
 
         // id: explicit field or derived from the source filename
         String id = getStringOrDefault(root, "id", source.defaultId());
-        if (!ResourceLocation.isValidResourceLocation(id)) {
+        if (ResourceLocation.tryParse(id) == null) {
             ctx.error("$.id", "Invalid lore book id '" + id + "'. Book was not loaded.",
                     "a valid resource location such as rpg_lore:my_book", "'" + id + "'");
             return ctx.toReport(null);
@@ -591,12 +591,13 @@ public final class LoreBookParser {
                 continue;
             }
             String val = elem.getAsString();
-            if (!ResourceLocation.isValidResourceLocation(val)) {
+            ResourceLocation parsed = ResourceLocation.tryParse(val);
+            if (parsed == null) {
                 ctx.error(elemPath, "Invalid resource location '" + val + "'. Book was not loaded.",
                         "a valid resource location", "'" + val + "'");
                 continue;
             }
-            list.add(new ResourceLocation(val));
+            list.add(parsed);
         }
         return list;
     }
@@ -608,8 +609,9 @@ public final class LoreBookParser {
         for (JsonElement elem : obj.getAsJsonArray(key)) {
             if (elem.isJsonPrimitive()) {
                 String val = elem.getAsString();
-                if (ResourceLocation.isValidResourceLocation(val)) {
-                    list.add(new ResourceLocation(val));
+                ResourceLocation parsed = ResourceLocation.tryParse(val);
+                if (parsed != null) {
+                    list.add(parsed);
                 }
             }
         }

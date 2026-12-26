@@ -42,16 +42,16 @@ class LoreBookRegistryAcquisitionTest {
         LoreBookRegistry.setBooks(Map.of(def.id(), def));
 
         var dungeon = LoreBookRegistry.getLootTableRules(
-                new ResourceLocation("minecraft:chests/simple_dungeon"));
+                ResourceLocation.parse("minecraft:chests/simple_dungeon"));
         assertEquals(1, dungeon.size());
         assertEquals(def.id(), dungeon.get(0).definition().id());
         assertEquals(0.5, dungeon.get(0).rule().chance());
         assertEquals(2.0, dungeon.get(0).rule().weight());
 
         assertEquals(1, LoreBookRegistry.getLootTableRules(
-                new ResourceLocation("minecraft:chests/stronghold_library")).size());
+                ResourceLocation.parse("minecraft:chests/stronghold_library")).size());
         assertTrue(LoreBookRegistry.getLootTableRules(
-                new ResourceLocation("minecraft:chests/igloo_chest")).isEmpty());
+                ResourceLocation.parse("minecraft:chests/igloo_chest")).isEmpty());
     }
 
     @Test
@@ -62,11 +62,11 @@ class LoreBookRegistryAcquisitionTest {
         LoreBookRegistry.setBooks(Map.of(def.id(), def));
 
         var matches = LoreBookRegistry.getAdvancementRules(
-                new ResourceLocation("minecraft:story/root"));
+                ResourceLocation.parse("minecraft:story/root"));
         assertEquals(1, matches.size());
         assertEquals(def.id(), matches.get(0).definition().id());
         assertTrue(LoreBookRegistry.getAdvancementRules(
-                new ResourceLocation("minecraft:story/mine_stone")).isEmpty());
+                ResourceLocation.parse("minecraft:story/mine_stone")).isEmpty());
     }
 
     @Test
@@ -77,6 +77,6 @@ class LoreBookRegistryAcquisitionTest {
         LoreBookRegistry.setBooks(Map.of());
 
         assertTrue(LoreBookRegistry.getLootTableRules(
-                new ResourceLocation("minecraft:chests/simple_dungeon")).isEmpty());
+                ResourceLocation.parse("minecraft:chests/simple_dungeon")).isEmpty());
     }
 }

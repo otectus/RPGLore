@@ -1,7 +1,12 @@
-package com.rpglore.codex;
+package com.rpglore.client;
+
+import com.rpglore.codex.CodexCatalogEntry;
+import com.rpglore.codex.CodexEntryView;
+import com.rpglore.codex.CodexPlayerState;
+import com.rpglore.codex.CodexViewState;
+import com.rpglore.codex.LoreCodexItem;
 
 import com.rpglore.config.ClientConfig;
-import com.rpglore.lore.LoreBookScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -9,8 +14,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -21,42 +26,36 @@ import java.util.Map;
 
 /**
  * Client-only helper for the Lore Codex.
- * Kept in a separate class so that LoreCodexItem can load on a dedicated server
+ * Kept in a separate class so that {@link LoreCodexItem} can load on a dedicated server
  * without pulling in client-only classes.
  */
 @OnlyIn(Dist.CLIENT)
 public final class LoreCodexClientHelper {
 
-    /** Last catalog received. Kept between screen opens; only resent when it changes. */
     private static int catalogRevision = 0;
     private static List<CodexCatalogEntry> catalog = List.of();
-
-    /** Last player state received. */
     private static CodexPlayerState playerState = CodexPlayerState.empty();
 
     @Nullable
     private static LoreCodexScreen.CodexScreenData cachedData;
 
-    /** Search/filter/sort/page the player last left the Codex on. */
     private static CodexViewState lastViewState = CodexViewState.DEFAULT;
 
     public static void openCodexScreen() {
         LoreCodexScreen.CodexScreenData data = cachedData != null
                 ? cachedData
-                // No data yet; open with empty data, will refresh when sync arrives
                 : LoreCodexScreen.CodexScreenData.empty();
         Minecraft.getInstance().setScreen(new LoreCodexScreen(data, viewStateForOpen()));
     }
 
-    /** Stores the view state a closing (or book-opening) Codex screen was left in. */
     public static void saveViewState(CodexViewState state) {
         lastViewState = state;
     }
 
     private static CodexViewState viewStateForOpen() {
-        if (ClientConfig.CODEX_REMEMBER_SEARCH.get()) return lastViewState;
-        // The rest of the view (category, filter, sort, page) is always remembered;
-        // only the typed query is dropped when the player asked for that.
+        if (ClientConfig.SPEC.isLoaded() && ClientConfig.CODEX_REMEMBER_SEARCH.get()) {
+            return lastViewState;
+        }
         return lastViewState.withQuery("");
     }
 
@@ -71,10 +70,6 @@ public final class LoreCodexClientHelper {
         rebuildScreenData();
     }
 
-    /**
-     * Joins the cached catalog with the cached player state into the flat view list
-     * the screen renders, then pushes it to an open screen.
-     */
     private static void rebuildScreenData() {
         Map<String, CodexPlayerState.Entry> byId = new HashMap<>();
         for (CodexPlayerState.Entry entry : playerState.entries()) {
@@ -96,7 +91,6 @@ public final class LoreCodexClientHelper {
                     collected ? state.discoveredAt() : 0L));
         }
 
-        // Same ordering the server used before: collected first, then by title
         views.sort(Comparator.comparing((CodexEntryView v) -> !v.collected())
                 .thenComparing(CodexEntryView::title)
                 .thenComparing(CodexEntryView::id));
@@ -112,31 +106,24 @@ public final class LoreCodexClientHelper {
         );
 
         cachedData = data;
-        // If a LoreCodexScreen is currently open, refresh it
         if (Minecraft.getInstance().screen instanceof LoreCodexScreen screen) {
             screen.refreshData(data);
         }
     }
 
-    /** @return whether the server allows run_command click events in lore books. */
     public static boolean allowRunCommandClicks() {
         return playerState.allowRunCommandClicks();
     }
 
-    /** @return the catalog revision the client currently holds. */
     public static int getCatalogRevision() {
         return catalogRevision;
     }
 
-    /**
-     * Shows the collection notification / plays the collection sound for a book
-     * absorbed into the Codex, honoring the client display config.
-     */
     public static void showCollectionEvent(String bookTitle, boolean duplicate) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
-        if (ClientConfig.CODEX_SHOW_NOTIFICATION.get()) {
+        if (!ClientConfig.SPEC.isLoaded() || ClientConfig.CODEX_SHOW_NOTIFICATION.get()) {
             String key = duplicate ? "rpg_lore.codex.duplicate_stored" : "rpg_lore.codex.collected";
             mc.player.displayClientMessage(
                     Component.translatable(key,
@@ -144,8 +131,7 @@ public final class LoreCodexClientHelper {
                     true);
         }
 
-        if (ClientConfig.CODEX_PLAY_SOUND.get()) {
-            // Duplicates use a lower pitch to distinguish a banked spare from a new master
+        if (!ClientConfig.SPEC.isLoaded() || ClientConfig.CODEX_PLAY_SOUND.get()) {
             float pitch = duplicate ? 0.8f : 1.2f;
             mc.player.level().playLocalSound(
                     mc.player.getX(), mc.player.getY(), mc.player.getZ(),
@@ -161,8 +147,6 @@ public final class LoreCodexClientHelper {
             @Override
             public void onClose() {
                 if (parentScreen instanceof LoreCodexScreen) {
-                    // Reopen rather than reuse: the read flag just changed, so the
-                    // Codex must rebuild from the fresh sync, on the remembered view
                     openCodexScreen();
                 } else {
                     mc.setScreen(parentScreen);

@@ -3,20 +3,17 @@ package com.rpglore.lore;
 import com.rpglore.RpgLoreMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.storage.loot.LootContext;
-import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
-import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -38,15 +35,13 @@ public record DropConditionContext(
     public static DropConditionContext from(LootContext lootContext, LivingEntity victim, @Nullable Player killer) {
         ServerLevel level = lootContext.getLevel();
 
-        ResourceLocation victimType = ForgeRegistries.ENTITY_TYPES.getKey(victim.getType());
+        ResourceLocation victimType = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
 
-        // Gather entity type tags
-        Set<String> victimEntityTags = ForgeRegistries.ENTITY_TYPES.tags()
-                .getReverseTag(victim.getType())
-                .map(tag -> tag.getTagKeys()
-                        .map(k -> k.location().toString())
-                        .collect(Collectors.toSet()))
-                .orElse(Set.of());
+        // Gather entity type tags from the built-in registry holder
+        Set<String> victimEntityTags = victim.getType().builtInRegistryHolder().tags()
+                .map(TagKey::location)
+                .map(ResourceLocation::toString)
+                .collect(Collectors.toSet());
 
         ResourceLocation dimension = level.dimension().location();
 
@@ -71,7 +66,7 @@ public record DropConditionContext(
         if (biomeId == null) {
             RpgLoreMod.LOGGER.warn("Could not determine biome at {} in {}, defaulting to minecraft:plains",
                     pos, dimension);
-            biomeId = new ResourceLocation("minecraft", "plains");
+            biomeId = ResourceLocation.withDefaultNamespace("plains");
         }
 
         return new DropConditionContext(

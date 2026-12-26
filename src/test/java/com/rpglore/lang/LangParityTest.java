@@ -23,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class LangParityTest {
 
-    private static final Path LANG_DIR = Path.of("src/main/resources/assets/rpg_lore/lang");
+    private static final Path LANG_DIR = Path.of(System.getProperty("rpglore.projectDir", "."))
+            .resolve("src/main/resources/assets/rpg_lore/lang");
     private static final Gson GSON = new Gson();
 
     @Test

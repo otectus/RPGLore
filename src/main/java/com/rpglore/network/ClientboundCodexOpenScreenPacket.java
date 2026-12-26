@@ -1,32 +1,27 @@
 package com.rpglore.network;
 
-import com.rpglore.codex.LoreCodexClientHelper;
-import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
+import com.rpglore.RpgLoreMod;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
- * Tells the client to open the Codex screen. Empty payload: the catalog and player
- * state were resynced just before this packet, so the client already holds everything
- * the screen needs.
+ * Tells the client to open the Codex screen after the server verified possession and resynced state.
  */
-public class ClientboundCodexOpenScreenPacket {
+public record ClientboundCodexOpenScreenPacket() implements CustomPacketPayload {
 
-    public ClientboundCodexOpenScreenPacket() {}
+    public static final ClientboundCodexOpenScreenPacket INSTANCE = new ClientboundCodexOpenScreenPacket();
 
-    public void encode(FriendlyByteBuf buf) {}
+    public static final CustomPacketPayload.Type<ClientboundCodexOpenScreenPacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_open_screen"));
 
-    public static ClientboundCodexOpenScreenPacket decode(FriendlyByteBuf buf) {
-        return new ClientboundCodexOpenScreenPacket();
-    }
+    public static final StreamCodec<ByteBuf, ClientboundCodexOpenScreenPacket> STREAM_CODEC =
+            StreamCodec.unit(INSTANCE);
 
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() ->
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> LoreCodexClientHelper::openCodexScreen));
-        ctx.get().setPacketHandled(true);
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 }

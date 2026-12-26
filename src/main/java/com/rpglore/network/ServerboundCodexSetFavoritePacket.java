@@ -1,47 +1,48 @@
 package com.rpglore.network;
 
+import com.rpglore.RpgLoreMod;
 import com.rpglore.codex.CodexService;
 import com.rpglore.config.ServerConfig;
-import net.minecraft.network.FriendlyByteBuf;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * Sets or clears the favorite flag on a collected book. Idempotent: the client sends
- * the value it wants, not a toggle, so a dropped packet cannot desync the flag.
+ * Sets or clears the favorite flag on a collected book (idempotent).
  */
-public class ServerboundCodexSetFavoritePacket {
+public record ServerboundCodexSetFavoritePacket(String bookId, boolean favorite)
+        implements CustomPacketPayload {
 
-    private final String bookId;
-    private final boolean favorite;
+    private static final int MAX_BOOK_ID_LENGTH = 256;
 
-    public ServerboundCodexSetFavoritePacket(String bookId, boolean favorite) {
-        this.bookId = bookId;
-        this.favorite = favorite;
+    public static final CustomPacketPayload.Type<ServerboundCodexSetFavoritePacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_set_favorite"));
+
+    public static final StreamCodec<ByteBuf, ServerboundCodexSetFavoritePacket> STREAM_CODEC =
+            StreamCodec.composite(
+                    ByteBufCodecs.stringUtf8(MAX_BOOK_ID_LENGTH), ServerboundCodexSetFavoritePacket::bookId,
+                    ByteBufCodecs.BOOL, ServerboundCodexSetFavoritePacket::favorite,
+                    ServerboundCodexSetFavoritePacket::new
+            );
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
-    public void encode(FriendlyByteBuf buf) {
-        buf.writeUtf(bookId);
-        buf.writeBoolean(favorite);
-    }
+    public static void handle(ServerboundCodexSetFavoritePacket packet, IPayloadContext ctx) {
+        if (!(ctx.player() instanceof ServerPlayer player)) return;
+        if (!ServerConfig.CODEX_ENABLED.get()) return;
+        if (packet.bookId.isEmpty()) return;
 
-    public static ServerboundCodexSetFavoritePacket decode(FriendlyByteBuf buf) {
-        return new ServerboundCodexSetFavoritePacket(buf.readUtf(), buf.readBoolean());
-    }
+        CodexService service = CodexService.get();
+        if (service == null) return;
 
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            ServerPlayer player = ctx.get().getSender();
-            if (player == null) return;
-            if (!ServerConfig.CODEX_ENABLED.get()) return;
-
-            CodexService service = CodexService.get();
-            if (service == null) return;
-
-            service.setFavorite(player, bookId, favorite);
-        });
-        ctx.get().setPacketHandled(true);
+        service.setFavorite(player, packet.bookId, packet.favorite);
     }
 }

@@ -1,50 +1,51 @@
 package com.rpglore.network;
 
+import com.rpglore.RpgLoreMod;
 import com.rpglore.codex.CodexService;
 import com.rpglore.codex.LoreCodexItem;
 import com.rpglore.config.ServerConfig;
-import net.minecraft.network.FriendlyByteBuf;
+import io.netty.buffer.ByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * Sent when the player presses the open-Codex keybind. The server re-checks that the
- * player actually carries a Codex (inventory or a Curios slot) before opening
- * anything, so the keybind cannot be used to browse a collection without the item.
+ * Sent when the player presses the open-Codex keybind. Server verifies possession in
+ * inventory or Curios before syncing and telling the client to open the screen.
  */
-public class ServerboundOpenCodexPacket {
+public record ServerboundOpenCodexPacket() implements CustomPacketPayload {
 
-    public ServerboundOpenCodexPacket() {}
+    public static final ServerboundOpenCodexPacket INSTANCE = new ServerboundOpenCodexPacket();
 
-    public void encode(FriendlyByteBuf buf) {}
+    public static final CustomPacketPayload.Type<ServerboundOpenCodexPacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_open_screen_request"));
 
-    public static ServerboundOpenCodexPacket decode(FriendlyByteBuf buf) {
-        return new ServerboundOpenCodexPacket();
+    public static final StreamCodec<ByteBuf, ServerboundOpenCodexPacket> STREAM_CODEC =
+            StreamCodec.unit(INSTANCE);
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            ServerPlayer player = ctx.get().getSender();
-            if (player == null) return;
-            if (!ServerConfig.CODEX_ENABLED.get()) return;
+    public static void handle(ServerboundOpenCodexPacket packet, IPayloadContext ctx) {
+        if (!(ctx.player() instanceof ServerPlayer player)) return;
+        if (!ServerConfig.CODEX_ENABLED.get()) return;
 
-            CodexService service = CodexService.get();
-            if (service == null) return;
+        CodexService service = CodexService.get();
+        if (service == null) return;
 
-            // findCodex covers the inventory and, when Curios is present, its slots.
-            // Codexes in lecterns or bookshelves are deliberately out of reach here.
-            if (LoreCodexItem.findCodex(player).isEmpty()) {
-                player.displayClientMessage(
-                        Component.translatable("rpg_lore.codex.keybind.no_codex"), true);
-                return;
-            }
+        if (LoreCodexItem.findCodex(player).isEmpty()) {
+            player.displayClientMessage(
+                    Component.translatable("rpg_lore.codex.keybind.no_codex"), true);
+            return;
+        }
 
-            service.resyncPlayer(player);
-            ModNetwork.sendToPlayer(new ClientboundCodexOpenScreenPacket(), player);
-        });
-        ctx.get().setPacketHandled(true);
+        service.resyncPlayer(player);
+        ModNetwork.sendToPlayer(ClientboundCodexOpenScreenPacket.INSTANCE, player);
     }
 }

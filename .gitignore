@@ -21,6 +21,11 @@ bin/
 
 # Runtime
 run/
+run-client/
+run-server/
+run-gametest/
+run-gametest-curios/
+run-data/
 logs/
 crash-reports/
 
@@ -35,5 +40,5 @@ desktop.ini
 # Datagen hash cache
 src/generated/resources/.cache/
 
-# 2.1.2 baseline reconstruction artifacts (jars, decompiled trees, diffs)
+# Baseline reconstruction artifacts
 docs/baseline/

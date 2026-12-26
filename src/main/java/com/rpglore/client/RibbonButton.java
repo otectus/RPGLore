@@ -1,5 +1,6 @@
-package com.rpglore.codex;
+package com.rpglore.client;
 
+import com.rpglore.RpgLoreMod;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -10,8 +11,8 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.List;
 import java.util.Objects;
@@ -28,7 +29,7 @@ import java.util.function.Function;
 public class RibbonButton<T> extends AbstractButton {
 
     private static final ResourceLocation TEX =
-            new ResourceLocation("rpg_lore", "textures/gui/codex.png");
+            ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "textures/gui/codex.png");
 
     public static final int HEIGHT = 17;
     /** Base visible width protruding from the book's right edge at rest. */
@@ -39,18 +40,18 @@ public class RibbonButton<T> extends AbstractButton {
     public static final int TUCK = 3;
 
     // 32x17 swallowtail ribbon sprites in codex.png
-    private static final int SPRITE_U = 170;
+    private static final int SPRITE_U = 172;
     private static final int SPRITE_W = 32;
     private static final int SPRITE_H = 17;
-    private static final int V_NORMAL = 32;
-    private static final int V_HOVER = 52;
-    private static final int V_ACTIVE = 72;
-    private static final int V_ACTIVE_HOVER = 92;
+    private static final int V_NORMAL = 20;
+    private static final int V_HOVER = 40;
+    private static final int V_ACTIVE = 60;
+    private static final int V_ACTIVE_HOVER = 80;
 
     // 10x10 (9x9 glyph + 1px drop-shadow) icon sprites
     private static final int ICON_SIZE = 10;
-    private static final int ICON_V_DEFAULT = 114;
-    private static final int ICON_V_ACTIVE = 128;
+    private static final int ICON_V_DEFAULT = 104;
+    private static final int ICON_V_ACTIVE = 118;
     private static final int ICON_OFFSET_X = 6;
     private static final int ICON_OFFSET_Y = 4;
 
@@ -63,9 +64,9 @@ public class RibbonButton<T> extends AbstractButton {
 
     /** Sprite X offsets in {@code codex.png} for each ribbon icon. */
     public enum RibbonIcon {
-        CATEGORY(170),
-        FILTER(184),
-        SORT(198);
+        CATEGORY(172),
+        FILTER(186),
+        SORT(200);
 
         final int u;
 

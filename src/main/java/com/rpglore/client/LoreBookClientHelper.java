@@ -1,14 +1,16 @@
-package com.rpglore.lore;
+package com.rpglore.client;
+
+import com.rpglore.lore.LoreBookItem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 /**
  * Client-only helper for opening lore book screens.
- * Kept in a separate class so that LoreBookItem can load on a dedicated server
- * without pulling in client-only classes like Minecraft and BookViewScreen.
+ * Kept in a separate class so that {@link LoreBookItem} can load on a dedicated server
+ * without pulling in client-only classes.
  */
 @OnlyIn(Dist.CLIENT)
 public final class LoreBookClientHelper {

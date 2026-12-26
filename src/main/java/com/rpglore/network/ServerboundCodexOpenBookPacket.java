@@ -1,59 +1,63 @@
 package com.rpglore.network;
 
+import com.rpglore.RpgLoreMod;
 import com.rpglore.codex.CodexService;
 import com.rpglore.codex.CodexTrackingData;
 import com.rpglore.config.LoreBookRegistry;
+import com.rpglore.config.ServerConfig;
 import com.rpglore.lore.LoreBookDefinition;
 import com.rpglore.lore.LoreBookItem;
-import net.minecraft.network.FriendlyByteBuf;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.network.NetworkEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.Optional;
-import java.util.function.Supplier;
 
-public class ServerboundCodexOpenBookPacket {
+public record ServerboundCodexOpenBookPacket(String bookId) implements CustomPacketPayload {
 
-    private final String bookId;
+    private static final int MAX_BOOK_ID_LENGTH = 256;
 
-    public ServerboundCodexOpenBookPacket(String bookId) {
-        this.bookId = bookId;
+    public static final CustomPacketPayload.Type<ServerboundCodexOpenBookPacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_request_open_book"));
+
+    public static final StreamCodec<ByteBuf, ServerboundCodexOpenBookPacket> STREAM_CODEC =
+            StreamCodec.composite(
+                    ByteBufCodecs.stringUtf8(MAX_BOOK_ID_LENGTH), ServerboundCodexOpenBookPacket::bookId,
+                    ServerboundCodexOpenBookPacket::new
+            );
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
-    public void encode(FriendlyByteBuf buf) {
-        buf.writeUtf(bookId);
-    }
+    public static void handle(ServerboundCodexOpenBookPacket packet, IPayloadContext ctx) {
+        if (!(ctx.player() instanceof ServerPlayer player)) return;
+        if (!ServerConfig.CODEX_ENABLED.get()) return;
+        if (packet.bookId.isEmpty()) return;
 
-    public static ServerboundCodexOpenBookPacket decode(FriendlyByteBuf buf) {
-        return new ServerboundCodexOpenBookPacket(buf.readUtf());
-    }
+        CodexTrackingData data = CodexTrackingData.getInstance();
+        if (data == null) return;
 
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            ServerPlayer player = ctx.get().getSender();
-            if (player == null) return;
+        // Server-authoritative: only allow reading books in this player's own collection
+        if (!data.hasBook(player.getUUID(), packet.bookId)) return;
 
-            CodexTrackingData data = CodexTrackingData.getInstance();
-            if (data == null) return;
+        Optional<LoreBookDefinition> optDef = LoreBookRegistry.getById(packet.bookId);
+        if (optDef.isEmpty()) return;
 
-            // Validate book is in player's collection
-            if (!data.hasBook(player.getUUID(), bookId)) return;
+        // Opening the book marks it read
+        CodexService service = CodexService.get();
+        if (service != null) {
+            service.markRead(player, packet.bookId);
+        }
 
-            Optional<LoreBookDefinition> optDef = LoreBookRegistry.getById(bookId);
-            if (optDef.isEmpty()) return;
-
-            // Opening the book is what marks it read; there is no separate packet for it
-            CodexService service = CodexService.get();
-            if (service != null) {
-                service.markRead(player, bookId);
-            }
-
-            // Create a temporary ItemStack for the book and send it to the client
-            ItemStack bookStack = LoreBookItem.createStack(optDef.get());
-            ClientboundCodexOpenBookPacket packet = new ClientboundCodexOpenBookPacket(bookStack);
-            ModNetwork.sendToPlayer(packet, player);
-        });
-        ctx.get().setPacketHandled(true);
+        ItemStack bookStack = LoreBookItem.createStack(optDef.get(), player.registryAccess());
+        ModNetwork.sendToPlayer(new ClientboundCodexOpenBookPacket(bookStack), player);
     }
 }

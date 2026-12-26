@@ -1,6 +1,6 @@
 package com.rpglore.loot;
 
-import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.rpglore.RpgLoreMod;
 import com.rpglore.config.LoreBookRegistry;
@@ -10,29 +10,33 @@ import com.rpglore.lore.DropConditionContext;
 import com.rpglore.lore.LoreBookDefinition;
 import com.rpglore.lore.LoreBookItem;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
-import net.minecraftforge.common.loot.IGlobalLootModifier;
-import net.minecraftforge.common.loot.LootModifier;
+import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
+import net.neoforged.neoforge.common.loot.LootModifier;
 
-import net.minecraft.util.RandomSource;
-
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 public class LoreBookLootModifier extends LootModifier {
 
-    public static final Supplier<Codec<LoreBookLootModifier>> CODEC = () ->
-            RecordCodecBuilder.create(inst -> codecStart(inst)
+    public static final Supplier<MapCodec<LoreBookLootModifier>> CODEC = () ->
+            RecordCodecBuilder.mapCodec(inst -> codecStart(inst)
                     .apply(inst, LoreBookLootModifier::new));
 
     public LoreBookLootModifier(LootItemCondition[] conditionsIn) {
@@ -40,7 +44,7 @@ public class LoreBookLootModifier extends LootModifier {
     }
 
     @Override
-    public Codec<? extends IGlobalLootModifier> codec() {
+    public MapCodec<? extends IGlobalLootModifier> codec() {
         return CODEC.get();
     }
 
@@ -49,18 +53,14 @@ public class LoreBookLootModifier extends LootModifier {
         if (!ServerConfig.ENABLE_ENTITY_DROPS.get()) return generatedLoot;
 
         Entity victimEntity = context.getParamOrNull(LootContextParams.THIS_ENTITY);
-
-        // Must be a living entity dying
         if (!(victimEntity instanceof LivingEntity victim)) return generatedLoot;
 
-        // Determine killer: check KILLER_ENTITY first, then LAST_DAMAGE_PLAYER as fallback.
-        // Forge entity death loot tables primarily provide LAST_DAMAGE_PLAYER for player kills.
+        // Determine killer: check ATTACKING_ENTITY first, then LAST_DAMAGE_PLAYER as fallback.
         Player player = null;
-        Entity killerEntity = context.getParamOrNull(LootContextParams.KILLER_ENTITY);
+        Entity killerEntity = context.getParamOrNull(LootContextParams.ATTACKING_ENTITY);
         if (killerEntity instanceof Player p) {
             player = p;
         } else {
-            // LAST_DAMAGE_PLAYER is the reliable source for player-killed-entity loot contexts
             player = context.getParamOrNull(LootContextParams.LAST_DAMAGE_PLAYER);
         }
 
@@ -72,21 +72,17 @@ public class LoreBookLootModifier extends LootModifier {
             if (victim.getType().getCategory() != MobCategory.MONSTER) return generatedLoot;
         }
 
-        // Build condition context
         DropConditionContext ctx = DropConditionContext.from(context, victim, player);
 
-        // Get all matching book definitions, each paired with the entity_drop rule that matched
         List<MatchedDrop> matching = LoreBookRegistry.getMatchingBooks(ctx);
         if (matching.isEmpty()) return generatedLoot;
 
         // Calculate effective global drop chance
         double globalChance = ServerConfig.GLOBAL_DROP_CHANCE.get();
         if (ServerConfig.LOOT_SCALING.get() && player != null) {
-            // Use the loot context's tool parameter for accurate looting level
-            // (handles off-hand weapons, projectile kills, modded weapon mechanics)
             ItemStack toolUsed = context.getParamOrNull(LootContextParams.TOOL);
             if (toolUsed == null) toolUsed = player.getMainHandItem();
-            int lootingLevel = EnchantmentHelper.getItemEnchantmentLevel(Enchantments.MOB_LOOTING, toolUsed);
+            int lootingLevel = getLootingLevel(toolUsed, context.getLevel().registryAccess());
             globalChance += lootingLevel * 0.01;
         }
 
@@ -94,9 +90,7 @@ public class LoreBookLootModifier extends LootModifier {
         int maxBooks = ServerConfig.MAX_BOOKS_PER_KILL.get();
         boolean useWeights = ServerConfig.ENABLE_PER_BOOK_WEIGHTS.get();
 
-        // H1: Split candidates into those with and without base_chance overrides.
-        // Books with base_chance use their own chance exclusively (truly overrides global).
-        // Books without base_chance use the global chance.
+        // Split candidates into those with and without base_chance overrides.
         List<MatchedDrop> withOverride = new ArrayList<>();
         List<MatchedDrop> withoutOverride = new ArrayList<>();
         for (MatchedDrop match : matching) {
@@ -107,42 +101,44 @@ public class LoreBookLootModifier extends LootModifier {
             }
         }
 
-        // Track drops across both groups to enforce maxBooksPerKill globally.
-        // Process base_chance books first (pack author explicitly configured these).
         int droppedCount = 0;
+        HolderLookup.Provider registries = context.getLevel().registryAccess();
 
         for (MatchedDrop match : withOverride) {
             if (droppedCount >= maxBooks) break;
             if (random.nextDouble() < match.rule().condition().baseChance()) {
-                if (addBookToLoot(match, player, generatedLoot, victim)) {
+                if (addBookToLoot(match, player, generatedLoot, victim, registries)) {
                     droppedCount++;
                 }
             }
         }
 
-        // Process books without base_chance override: roll global chance, then select
         if (droppedCount < maxBooks && !withoutOverride.isEmpty() && random.nextDouble() < globalChance) {
             int remaining = maxBooks - droppedCount;
             List<MatchedDrop> selected = selectBooks(withoutOverride, random, remaining, useWeights);
             for (MatchedDrop match : selected) {
-                addBookToLoot(match, player, generatedLoot, victim);
+                addBookToLoot(match, player, generatedLoot, victim, registries);
             }
         }
 
         return generatedLoot;
     }
 
-    /**
-     * Validates per-player copy limits and adds a book to the loot list.
-     * H2: Recording happens AFTER the stack is added to loot.
-     * @return true if the book was actually added
-     */
-    private boolean addBookToLoot(MatchedDrop match, Player player,
-                               ObjectArrayList<ItemStack> generatedLoot, LivingEntity victim) {
+    private static int getLootingLevel(ItemStack toolUsed, HolderLookup.Provider registries) {
+        if (toolUsed.isEmpty()) return 0;
+        Optional<HolderLookup.RegistryLookup<Enchantment>> enchLookup =
+                registries.lookup(Registries.ENCHANTMENT);
+        if (enchLookup.isEmpty()) return 0;
+        Optional<Holder.Reference<Enchantment>> looting = enchLookup.get().get(Enchantments.LOOTING);
+        return looting.map(toolUsed::getEnchantmentLevel).orElse(0);
+    }
+
+    private boolean addBookToLoot(MatchedDrop match, @Nullable Player player,
+                                  ObjectArrayList<ItemStack> generatedLoot, LivingEntity victim,
+                                  HolderLookup.Provider registries) {
         LoreBookDefinition def = match.definition();
         int maxCopies = match.rule().condition().maxCopiesPerPlayer();
 
-        // Per-player copy limit check
         if (player != null && maxCopies >= 0) {
             if (!LoreBookRegistry.canPlayerReceive(player.getUUID(), def.id(), maxCopies)) {
                 return false;
@@ -152,16 +148,14 @@ public class LoreBookLootModifier extends LootModifier {
         RpgLoreMod.LOGGER.debug("Dropping lore book '{}' from {}", def.id(),
                 victim.getType().getDescriptionId());
 
-        generatedLoot.add(LoreBookItem.createStack(def));
+        generatedLoot.add(LoreBookItem.createStack(def, registries));
 
-        // H2: Record AFTER successful addition to loot
         if (player != null && maxCopies >= 0) {
             LoreBookRegistry.recordPlayerReceived(player.getUUID(), def.id());
         }
         return true;
     }
 
-    // M7: Short-circuit when all candidates fit, regardless of useWeights
     private static List<MatchedDrop> selectBooks(
             List<MatchedDrop> candidates, RandomSource random, int max, boolean useWeights) {
 

@@ -1,44 +1,31 @@
 package com.rpglore.network;
 
-import com.rpglore.codex.LoreCodexClientHelper;
-import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
+import com.rpglore.RpgLoreMod;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
- * Sent from server to client when a new book is collected into the Codex.
- * The client decides whether to show the notification and/or play the sound
- * based on the client config values. All client-only code lives in
- * {@link LoreCodexClientHelper} (an {@code @OnlyIn(CLIENT)} class) so this
- * packet class stays safe to load on a dedicated server.
+ * Sent from server to client when a lore book is absorbed into the Codex.
  */
-public class ClientboundCodexCollectionEventPacket {
+public record ClientboundCodexCollectionEventPacket(String bookTitle, boolean duplicate)
+        implements CustomPacketPayload {
 
-    private final String bookTitle;
-    /** True when the absorbed book was a duplicate banked as a spare copy. */
-    private final boolean duplicate;
+    public static final CustomPacketPayload.Type<ClientboundCodexCollectionEventPacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_collection_event"));
 
-    public ClientboundCodexCollectionEventPacket(String bookTitle, boolean duplicate) {
-        this.bookTitle = bookTitle;
-        this.duplicate = duplicate;
-    }
+    public static final StreamCodec<ByteBuf, ClientboundCodexCollectionEventPacket> STREAM_CODEC =
+            StreamCodec.composite(
+                    ByteBufCodecs.STRING_UTF8, ClientboundCodexCollectionEventPacket::bookTitle,
+                    ByteBufCodecs.BOOL, ClientboundCodexCollectionEventPacket::duplicate,
+                    ClientboundCodexCollectionEventPacket::new
+            );
 
-    public void encode(FriendlyByteBuf buf) {
-        buf.writeUtf(bookTitle);
-        buf.writeBoolean(duplicate);
-    }
-
-    public static ClientboundCodexCollectionEventPacket decode(FriendlyByteBuf buf) {
-        return new ClientboundCodexCollectionEventPacket(buf.readUtf(), buf.readBoolean());
-    }
-
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() ->
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> () -> LoreCodexClientHelper.showCollectionEvent(bookTitle, duplicate)));
-        ctx.get().setPacketHandled(true);
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 }

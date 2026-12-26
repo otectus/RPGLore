@@ -1,38 +1,38 @@
 package com.rpglore.config;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
-public class ServerConfig {
-    public static final ForgeConfigSpec SPEC;
+public final class ServerConfig {
+    public static final ModConfigSpec SPEC;
 
     // --- Drop settings ---
-    public static final ForgeConfigSpec.DoubleValue GLOBAL_DROP_CHANCE;
-    public static final ForgeConfigSpec.BooleanValue ONLY_HOSTILE_MOBS;
-    public static final ForgeConfigSpec.IntValue MAX_BOOKS_PER_KILL;
-    public static final ForgeConfigSpec.BooleanValue ENABLE_PER_BOOK_WEIGHTS;
-    public static final ForgeConfigSpec.BooleanValue LOOT_SCALING;
-    public static final ForgeConfigSpec.BooleanValue ALLOW_NON_PLAYER_KILLS;
+    public static final ModConfigSpec.DoubleValue GLOBAL_DROP_CHANCE;
+    public static final ModConfigSpec.BooleanValue ONLY_HOSTILE_MOBS;
+    public static final ModConfigSpec.IntValue MAX_BOOKS_PER_KILL;
+    public static final ModConfigSpec.BooleanValue ENABLE_PER_BOOK_WEIGHTS;
+    public static final ModConfigSpec.BooleanValue LOOT_SCALING;
+    public static final ModConfigSpec.BooleanValue ALLOW_NON_PLAYER_KILLS;
 
     // --- Acquisition settings ---
-    public static final ForgeConfigSpec.BooleanValue ENABLE_ENTITY_DROPS;
-    public static final ForgeConfigSpec.BooleanValue ENABLE_LOOT_TABLES;
-    public static final ForgeConfigSpec.BooleanValue ENABLE_ADVANCEMENTS;
+    public static final ModConfigSpec.BooleanValue ENABLE_ENTITY_DROPS;
+    public static final ModConfigSpec.BooleanValue ENABLE_LOOT_TABLES;
+    public static final ModConfigSpec.BooleanValue ENABLE_ADVANCEMENTS;
 
     // --- Codex settings ---
-    public static final ForgeConfigSpec.BooleanValue CODEX_ENABLED;
-    public static final ForgeConfigSpec.BooleanValue CODEX_SOULBOUND;
-    public static final ForgeConfigSpec.BooleanValue CODEX_AUTO_COLLECT;
-    public static final ForgeConfigSpec.BooleanValue CODEX_GRANT_ON_FIRST_JOIN;
-    public static final ForgeConfigSpec.BooleanValue CODEX_ALLOW_COPY;
-    public static final ForgeConfigSpec.BooleanValue CODEX_ALLOW_DUPLICATE_PREVENTION;
-    public static final ForgeConfigSpec.BooleanValue CODEX_REVEAL_UNCOLLECTED_NAMES;
-    public static final ForgeConfigSpec.BooleanValue CODEX_ENABLE_DISCOVERY_HINTS;
+    public static final ModConfigSpec.BooleanValue CODEX_ENABLED;
+    public static final ModConfigSpec.BooleanValue CODEX_SOULBOUND;
+    public static final ModConfigSpec.BooleanValue CODEX_AUTO_COLLECT;
+    public static final ModConfigSpec.BooleanValue CODEX_GRANT_ON_FIRST_JOIN;
+    public static final ModConfigSpec.BooleanValue CODEX_ALLOW_COPY;
+    public static final ModConfigSpec.BooleanValue CODEX_ALLOW_DUPLICATE_PREVENTION;
+    public static final ModConfigSpec.BooleanValue CODEX_REVEAL_UNCOLLECTED_NAMES;
+    public static final ModConfigSpec.BooleanValue CODEX_ENABLE_DISCOVERY_HINTS;
 
     // --- Reader settings ---
-    public static final ForgeConfigSpec.BooleanValue READER_ALLOW_RUN_COMMAND_CLICKS;
+    public static final ModConfigSpec.BooleanValue READER_ALLOW_RUN_COMMAND_CLICKS;
 
     static {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
         builder.comment("Lore book drop settings").push("drops");
 

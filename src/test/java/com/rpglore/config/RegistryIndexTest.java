@@ -44,7 +44,7 @@ class RegistryIndexTest {
     // --- Synthetic catalog ---
 
     private static ResourceLocation mob(int i) {
-        return new ResourceLocation("rpg_lore", "mob_" + i);
+        return ResourceLocation.fromNamespaceAndPath("rpg_lore", "mob_" + i);
     }
 
     private static DropCondition condition(List<ResourceLocation> mobTypes, List<String> mobTags) {
@@ -127,7 +127,7 @@ class RegistryIndexTest {
     void candidatesMatchTheBruteForceScanInOrder() {
         List<ResourceLocation> probes = new ArrayList<>(List.of(
                 mob(0), mob(3), mob(24), mob(49),
-                new ResourceLocation("minecraft:zombie")));
+                ResourceLocation.parse("minecraft:zombie")));
         for (ResourceLocation probe : probes) {
             assertEquals(bruteForce(probe), indexed(probe), "candidates for " + probe);
         }
@@ -135,9 +135,9 @@ class RegistryIndexTest {
 
     @Test
     void unknownMobSeesOnlyGenericRules() {
-        List<String> candidates = indexed(new ResourceLocation("minecraft:ender_dragon"));
+        List<String> candidates = indexed(ResourceLocation.parse("minecraft:ender_dragon"));
         assertEquals(GENERIC_BOOKS, candidates.size());
-        assertEquals(bruteForce(new ResourceLocation("minecraft:ender_dragon")), candidates);
+        assertEquals(bruteForce(ResourceLocation.parse("minecraft:ender_dragon")), candidates);
     }
 
     @Test
@@ -168,8 +168,8 @@ class RegistryIndexTest {
         ResourceLocation victim = mob(0);
         DropConditionContext mobKill = new DropConditionContext(
                 victim, java.util.Set.of(), null,
-                new ResourceLocation("minecraft:overworld"),
-                new ResourceLocation("minecraft:plains"),
+                ResourceLocation.parse("minecraft:overworld"),
+                ResourceLocation.parse("minecraft:plains"),
                 java.util.Set.of(), 64.0, 0L, true, false, false, false);
         assertTrue(LoreBookRegistry.getMatchingBooks(mobKill).isEmpty(),
                 "require_player_kill must still be enforced after the prefilter");
@@ -179,8 +179,8 @@ class RegistryIndexTest {
     void eachBookIsReturnedAtMostOnce() {
         DropConditionContext playerKill = new DropConditionContext(
                 mob(0), java.util.Set.of("minecraft:skeletons"), null,
-                new ResourceLocation("minecraft:overworld"),
-                new ResourceLocation("minecraft:plains"),
+                ResourceLocation.parse("minecraft:overworld"),
+                ResourceLocation.parse("minecraft:plains"),
                 java.util.Set.of(), 64.0, 0L, true, false, false, true);
 
         List<LoreBookRegistry.MatchedDrop> matches = LoreBookRegistry.getMatchingBooks(playerKill);

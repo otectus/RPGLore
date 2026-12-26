@@ -88,7 +88,7 @@ class CodexTrackingDataMigrationTest {
         original.setPreventDuplicates(PLAYER, true);
         original.markCodexGranted(PLAYER);
 
-        CodexTrackingData reloaded = CodexTrackingData.load(original.save(new CompoundTag()));
+        CodexTrackingData reloaded = CodexTrackingData.load(original.saveToTag(new CompoundTag()));
 
         assertEquals(Set.of(BOOK_A, BOOK_B), reloaded.getCollectedBooks(PLAYER));
         assertEquals(Set.of(BOOK_A), reloaded.getReadBooks(PLAYER));
@@ -102,7 +102,7 @@ class CodexTrackingDataMigrationTest {
 
     @Test
     void saveTagsTheCurrentVersion() {
-        CompoundTag saved = new CodexTrackingData().save(new CompoundTag());
+        CompoundTag saved = new CodexTrackingData().saveToTag(new CompoundTag());
         assertEquals(2, saved.getInt("version"));
     }
 

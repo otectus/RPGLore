@@ -115,7 +115,7 @@ class LoreBookParserTest {
         assertTrue(def.codexExclude());
 
         DropCondition drop = def.entityDropRules().get(0).condition();
-        assertEquals(List.of(new net.minecraft.resources.ResourceLocation("minecraft:zombie")), drop.mobTypes());
+        assertEquals(List.of(net.minecraft.resources.ResourceLocation.parse("minecraft:zombie")), drop.mobTypes());
         assertEquals(List.of("minecraft:undead"), drop.mobTags());
         assertEquals(Integer.valueOf(-10), drop.minY());
         assertEquals(Integer.valueOf(60), drop.maxY());

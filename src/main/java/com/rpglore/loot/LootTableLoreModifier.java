@@ -1,6 +1,6 @@
 package com.rpglore.loot;
 
-import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.rpglore.RpgLoreMod;
 import com.rpglore.config.LoreBookRegistry;
@@ -13,8 +13,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
-import net.minecraftforge.common.loot.IGlobalLootModifier;
-import net.minecraftforge.common.loot.LootModifier;
+import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
+import net.neoforged.neoforge.common.loot.LootModifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,8 +32,8 @@ public class LootTableLoreModifier extends LootModifier {
     /** Entity death tables live under this path prefix and belong to the entity modifier. */
     private static final String ENTITY_TABLE_PREFIX = "entities/";
 
-    public static final Supplier<Codec<LootTableLoreModifier>> CODEC = () ->
-            RecordCodecBuilder.create(inst -> codecStart(inst)
+    public static final Supplier<MapCodec<LootTableLoreModifier>> CODEC = () ->
+            RecordCodecBuilder.mapCodec(inst -> codecStart(inst)
                     .apply(inst, LootTableLoreModifier::new));
 
     public LootTableLoreModifier(LootItemCondition[] conditionsIn) {
@@ -41,7 +41,7 @@ public class LootTableLoreModifier extends LootModifier {
     }
 
     @Override
-    public Codec<? extends IGlobalLootModifier> codec() {
+    public MapCodec<? extends IGlobalLootModifier> codec() {
         return CODEC.get();
     }
 
@@ -74,16 +74,12 @@ public class LootTableLoreModifier extends LootModifier {
         // so maxCopiesPerPlayer (an entity_drop concept) deliberately does not apply here.
         RpgLoreMod.LOGGER.debug("Injecting lore book '{}' into loot table {}",
                 picked.definition().id(), id);
-        generatedLoot.add(LoreBookItem.createStack(picked.definition()));
+        generatedLoot.add(LoreBookItem.createStack(
+                picked.definition(), context.getLevel().registryAccess()));
 
         return generatedLoot;
     }
 
-    /**
-     * Weight of a candidate is the rule's own weight multiplied by the book weight when
-     * per-book weights are enabled, so a pack can tune a book globally and still bias one
-     * table against another.
-     */
     private static LootTableCandidate pickWeighted(List<LootTableCandidate> pool, RandomSource random,
                                                    boolean useWeights) {
         if (pool.size() == 1) return pool.get(0);

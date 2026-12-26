@@ -2,13 +2,15 @@ package com.rpglore.gametest;
 
 import com.rpglore.RpgLoreMod;
 import com.rpglore.config.LoreBookRegistry;
+import com.rpglore.config.ServerConfig;
+import com.rpglore.loot.LoreBookLootModifier;
 import com.rpglore.lore.DropCondition;
 import com.rpglore.lore.LoreBookDefinition;
 import com.rpglore.lore.acquisition.AcquisitionRule;
-import com.rpglore.loot.LoreBookLootModifier;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -18,40 +20,33 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
-import net.minecraftforge.gametest.GameTestHolder;
-import net.minecraftforge.gametest.PrefixGameTestTemplate;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Entity-drop conditions, driven through the real loot modifier and run headless by
- * {@code runGameTestServer}. Nothing here may touch a client class.
- *
- * <p>Every test kills a mob type of its own. The tests share one level and one book
- * registry, so a book restricted to a unique mob can never be picked up by a kill
- * another test is making in the same tick.
- *
- * <p>Everything runs against the default server config — globalDropChance 0.05,
- * maxBooksPerKill 1, onlyHostileMobs true, allowNonPlayerKills false — so each test
- * book carries an explicit {@code base_chance} (which overrides the global chance)
- * and every kill is credited to a mock player.
+ * Entity-drop conditions, driven through the real {@link LoreBookLootModifier} and run
+ * headless by {@code runGameTestServer}.
  */
 @GameTestHolder(RpgLoreMod.MODID)
 @PrefixGameTestTemplate(false)
-public class EntityDropGameTests {
+public final class EntityDropGameTests {
 
     private static final String TEMPLATE = "empty";
 
-    // --- Mob filter ---
+    // --- Mob & entity-tag filters ---
 
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public static void matchingMobTypeDrops(GameTestHelper helper) {
@@ -83,6 +78,25 @@ public class EntityDropGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void mobTagRestrictionMatchesEntityTag(GameTestHelper helper) {
+        String id = "rpg_lore:gametest_drop_undead_tag";
+        DropCondition undeadOnly = new DropCondition(
+                null, List.of("minecraft:undead"), null, null, null,
+                null, null, DropCondition.TimeFilter.ANY, DropCondition.WeatherFilter.ANY,
+                true, 1.0, -1);
+        Map<String, LoreBookDefinition> previous = installBooks(dropBook(id, undeadOnly));
+        try {
+            helper.assertTrue(countIn(runKill(helper, EntityType.PHANTOM), id) == 1,
+                    "an undead mob should match mob_tags=[minecraft:undead]");
+            helper.assertTrue(countIn(runKill(helper, EntityType.SLIME), id) == 0,
+                    "a non-undead mob must not match mob_tags=[minecraft:undead]");
+        } finally {
+            LoreBookRegistry.setBooks(previous);
+        }
+        helper.succeed();
+    }
+
     // --- Place filters ---
 
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
@@ -92,9 +106,9 @@ public class EntityDropGameTests {
 
         LivingEntity victim = spawnVictim(helper, EntityType.CREEPER);
         ResourceLocation biome = biomeAt(helper, victim.blockPosition());
-        ResourceLocation otherBiome = biome.equals(new ResourceLocation("minecraft:mushroom_fields"))
-                ? new ResourceLocation("minecraft:ice_spikes")
-                : new ResourceLocation("minecraft:mushroom_fields");
+        ResourceLocation otherBiome = biome.equals(ResourceLocation.withDefaultNamespace("mushroom_fields"))
+                ? ResourceLocation.withDefaultNamespace("ice_spikes")
+                : ResourceLocation.withDefaultNamespace("mushroom_fields");
 
         Map<String, LoreBookDefinition> previous = installBooks(
                 dropBook(here, condition(EntityType.CREEPER, List.of(biome), null, null, null,
@@ -120,10 +134,10 @@ public class EntityDropGameTests {
 
         Map<String, LoreBookDefinition> previous = installBooks(
                 dropBook(overworld, condition(EntityType.SPIDER, null,
-                        List.of(new ResourceLocation("minecraft:overworld")), null, null,
+                        List.of(ResourceLocation.withDefaultNamespace("overworld")), null, null,
                         DropCondition.TimeFilter.ANY, DropCondition.WeatherFilter.ANY, 1.0, -1)),
                 dropBook(nether, condition(EntityType.SPIDER, null,
-                        List.of(new ResourceLocation("minecraft:the_nether")), null, null,
+                        List.of(ResourceLocation.withDefaultNamespace("the_nether")), null, null,
                         DropCondition.TimeFilter.ANY, DropCondition.WeatherFilter.ANY, 1.0, -1)));
         try {
             ObjectArrayList<ItemStack> loot = runKill(helper, EntityType.SPIDER);
@@ -164,7 +178,6 @@ public class EntityDropGameTests {
 
     // --- World state filters ---
 
-    /** Own batch: this moves the level-wide day time. */
     @GameTest(template = TEMPLATE, timeoutTicks = 600, batch = "drop_time")
     public static void timeFilterFollowsTheLevelDayTime(GameTestHelper helper) {
         String dayBook = "rpg_lore:gametest_drop_day";
@@ -179,9 +192,6 @@ public class EntityDropGameTests {
                         DropCondition.TimeFilter.NIGHT_ONLY, DropCondition.WeatherFilter.ANY, 1.0, -1)));
 
         level.setDayTime(1000L);
-        // isDay() reads the sky darkening the level recomputes on tick, not the raw day time,
-        // and rain darkens the sky enough to read as night. Clear the weather the previous
-        // batch may have left behind and give the rain level the ~100 ticks it takes to fall.
         restoreClearWeather(level);
         helper.runAfterDelay(130, () -> {
             try {
@@ -211,10 +221,6 @@ public class EntityDropGameTests {
         });
     }
 
-    /**
-     * Own batch: this moves the level-wide weather, and the rain and thunder levels
-     * only ramp by 0.01 a tick, so the assertions sit behind long delays.
-     */
     @GameTest(template = TEMPLATE, timeoutTicks = 600, batch = "drop_weather")
     public static void weatherFilterFollowsTheLevelWeather(GameTestHelper helper) {
         String clearBook = "rpg_lore:gametest_drop_clear";
@@ -258,7 +264,7 @@ public class EntityDropGameTests {
         });
     }
 
-    // --- Chance and caps ---
+    // --- Chance, caps, and data-driven Looting scaling ---
 
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public static void zeroBaseChanceNeverDrops(GameTestHelper helper) {
@@ -292,8 +298,7 @@ public class EntityDropGameTests {
             ObjectArrayList<ItemStack> loot = runKill(helper, EntityType.DROWNED);
             int dropped = countIn(loot, first) + countIn(loot, second);
             helper.assertTrue(dropped == 1,
-                    "two certain books under the default maxBooksPerKill of 1 should yield one drop, got "
-                            + dropped);
+                    "two certain books under the default maxBooksPerKill of 1 should yield one drop, got " + dropped);
         } finally {
             LoreBookRegistry.setBooks(previous);
         }
@@ -321,9 +326,69 @@ public class EntityDropGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, batch = "drop_looting")
+    public static void lootingEnchantmentScalesGlobalDropChance(GameTestHelper helper) {
+        String id = "rpg_lore:gametest_drop_looting";
+        double prevGlobal = ServerConfig.GLOBAL_DROP_CHANCE.get();
+        boolean prevLootScaling = ServerConfig.LOOT_SCALING.get();
+        ServerConfig.GLOBAL_DROP_CHANCE.set(0.0);
+        ServerConfig.LOOT_SCALING.set(true);
+
+        // Replace catalog with only this book so default config books (e.g. the_fallen_kingdom)
+        // cannot compete in the global pool under maxBooksPerKill=1.
+        Map<String, LoreBookDefinition> previous = new java.util.HashMap<>();
+        for (LoreBookDefinition def : LoreBookRegistry.getAllBooks()) {
+            previous.put(def.id(), def);
+        }
+        LoreBookDefinition lootingBook = dropBook(id, condition(EntityType.PILLAGER, null, null, null, null,
+                DropCondition.TimeFilter.ANY, DropCondition.WeatherFilter.ANY, null, -1));
+        LoreBookRegistry.setBooks(Map.of(id, lootingBook));
+        try {
+            ServerPlayer killer = RpgLoreGameTests.mockPlayer(helper);
+            LivingEntity victim = spawnVictim(helper, EntityType.PILLAGER);
+
+            // Baseline: unenchanted main hand at globalDropChance=0.0 never drops
+            ObjectArrayList<ItemStack> plainLoot = runModifier(helper, victim, killer);
+            helper.assertTrue(countIn(plainLoot, id) == 0,
+                    "globalDropChance=0.0 without Looting must not drop");
+
+            ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
+            var lootingHolder = helper.getLevel().registryAccess()
+                    .lookupOrThrow(Registries.ENCHANTMENT)
+                    .getOrThrow(Enchantments.LOOTING);
+            // Level 100 pushes effective globalDropChance to 1.00, proving lookup & scaling deterministically
+            sword.enchant(lootingHolder, 100);
+
+            // Path 1: explicit LootContextParams.TOOL
+            LootParams params = new LootParams.Builder(helper.getLevel())
+                    .withParameter(LootContextParams.THIS_ENTITY, victim)
+                    .withParameter(LootContextParams.ORIGIN, victim.position())
+                    .withParameter(LootContextParams.DAMAGE_SOURCE, victim.damageSources().playerAttack(killer))
+                    .withOptionalParameter(LootContextParams.ATTACKING_ENTITY, killer)
+                    .withOptionalParameter(LootContextParams.LAST_DAMAGE_PLAYER, killer)
+                    .withOptionalParameter(LootContextParams.TOOL, sword)
+                    .create(LootContextParamSets.ENTITY);
+            LootContext ctx = new LootContext.Builder(params).create(Optional.empty());
+            ObjectArrayList<ItemStack> lootFromTool = new LoreBookLootModifier(new LootItemCondition[0])
+                    .apply(new ObjectArrayList<>(), ctx);
+            helper.assertTrue(countIn(lootFromTool, id) == 1,
+                    "Looting scaling via LootContextParams.TOOL should raise globalDropChance via data-driven Enchantments.LOOTING");
+
+            // Path 2: main-hand fallback (how vanilla LivingEntity#dropFromLootTable invokes entity GLMs)
+            killer.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, sword.copy());
+            ObjectArrayList<ItemStack> lootFromMainHand = runModifier(helper, victim, killer);
+            helper.assertTrue(countIn(lootFromMainHand, id) == 1,
+                    "Looting scaling via player main-hand fallback should raise globalDropChance");
+        } finally {
+            ServerConfig.GLOBAL_DROP_CHANCE.set(prevGlobal);
+            ServerConfig.LOOT_SCALING.set(prevLootScaling);
+            LoreBookRegistry.setBooks(previous);
+        }
+        helper.succeed();
+    }
+
     // --- Harness ---
 
-    /** Spawns the victim, credits a fresh mock player with the kill, and runs the modifier. */
     private static ObjectArrayList<ItemStack> runKill(GameTestHelper helper,
                                                       EntityType<? extends LivingEntity> type) {
         return runModifier(helper, spawnVictim(helper, type));
@@ -333,10 +398,6 @@ public class EntityDropGameTests {
         return runModifier(helper, victim, RpgLoreGameTests.mockPlayer(helper));
     }
 
-    /**
-     * Runs the production loot modifier over an empty loot list. {@code apply} is the
-     * public entry point; with no conditions attached it goes straight to {@code doApply}.
-     */
     private static ObjectArrayList<ItemStack> runModifier(GameTestHelper helper, LivingEntity victim,
                                                           ServerPlayer killer) {
         ObjectArrayList<ItemStack> loot = new ObjectArrayList<>();
@@ -344,20 +405,18 @@ public class EntityDropGameTests {
                 .apply(loot, lootContext(helper, victim, killer));
     }
 
-    /** The entity loot context a player kill produces, minus the loot table itself. */
     private static LootContext lootContext(GameTestHelper helper, LivingEntity victim,
                                            ServerPlayer killer) {
         LootParams params = new LootParams.Builder(helper.getLevel())
                 .withParameter(LootContextParams.THIS_ENTITY, victim)
                 .withParameter(LootContextParams.ORIGIN, victim.position())
                 .withParameter(LootContextParams.DAMAGE_SOURCE, victim.damageSources().playerAttack(killer))
-                .withOptionalParameter(LootContextParams.KILLER_ENTITY, killer)
+                .withOptionalParameter(LootContextParams.ATTACKING_ENTITY, killer)
                 .withOptionalParameter(LootContextParams.LAST_DAMAGE_PLAYER, killer)
                 .create(LootContextParamSets.ENTITY);
-        return new LootContext.Builder(params).create(null);
+        return new LootContext.Builder(params).create(Optional.empty());
     }
 
-    /** A victim standing inside this test's own structure. */
     private static LivingEntity spawnVictim(GameTestHelper helper,
                                             EntityType<? extends LivingEntity> type) {
         return helper.spawn(type, new BlockPos(1, 2, 1));
@@ -371,7 +430,6 @@ public class EntityDropGameTests {
         return id;
     }
 
-    /** Books stay under one id per test, so the count is exact. */
     private static int countIn(ObjectArrayList<ItemStack> loot, String bookId) {
         int count = 0;
         for (ItemStack stack : loot) {
@@ -380,12 +438,10 @@ public class EntityDropGameTests {
         return count;
     }
 
-    /** A book whose only acquisition rule is this entity drop. */
     private static LoreBookDefinition dropBook(String id, DropCondition condition) {
         return RpgLoreGameTests.bookWithOnly(id, new AcquisitionRule.EntityDropAcquisition(condition));
     }
 
-    /** The drop condition shape these tests vary, with player kills always required. */
     private static DropCondition condition(EntityType<?> mob,
                                            @Nullable List<ResourceLocation> biomes,
                                            @Nullable List<ResourceLocation> dimensions,
@@ -393,14 +449,13 @@ public class EntityDropGameTests {
                                            @Nullable Integer maxY,
                                            DropCondition.TimeFilter time,
                                            DropCondition.WeatherFilter weather,
-                                           double baseChance,
+                                           @Nullable Double baseChance,
                                            int maxCopiesPerPlayer) {
         return new DropCondition(
-                List.of(ForgeRegistries.ENTITY_TYPES.getKey(mob)), null, biomes, null, dimensions,
+                List.of(BuiltInRegistries.ENTITY_TYPE.getKey(mob)), null, biomes, null, dimensions,
                 minY, maxY, time, weather, true, baseChance, maxCopiesPerPlayer);
     }
 
-    /** Installs the test's books and returns the registry contents to restore. */
     private static Map<String, LoreBookDefinition> installBooks(LoreBookDefinition... books) {
         Map<String, LoreBookDefinition> previous = null;
         for (LoreBookDefinition book : books) {

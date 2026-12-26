@@ -6,7 +6,7 @@ import com.rpglore.lore.LoreBookParser;
 import com.rpglore.lore.LoreBookSource;
 import com.rpglore.lore.LoreValidationMessage;
 import com.rpglore.lore.LoreValidationReport;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -266,10 +266,10 @@ public final class BooksConfigLoader {
     /**
      * Outcome of scanning the config books directory.
      *
-     * @param entries     one entry per file found, in filename order; failed parses are kept so
-     *                    their diagnostics still reach the reload report
+     * @param entries      one entry per file found, in filename order; failed parses are kept so
+     *                     their diagnostics still reach the reload report
      * @param catastrophic true when the scan itself failed, in which case the caller must leave
-     *                    the config layer and the live catalog untouched
+     *                     the config layer and the live catalog untouched
      */
     public record ConfigLayerResult(List<LoreCatalogBuilder.LayerEntry> entries,
                                     boolean catastrophic,
@@ -285,7 +285,6 @@ public final class BooksConfigLoader {
 
         if (!Files.isDirectory(booksDir)) {
             if (LoreBookRegistry.getBookCount() > 0) {
-                // The directory vanished under a catalog that was already live: keep what we have.
                 LoreValidationMessage msg = LoreValidationMessage.error(DIRECTORY_SOURCE, null, null,
                         "Books directory not found: " + booksDir + ". Previous catalog remains active.");
                 RpgLoreMod.LOGGER.error(msg.format());

@@ -1,46 +1,45 @@
 package com.rpglore.network;
 
+import com.rpglore.RpgLoreMod;
 import com.rpglore.codex.CodexService;
 import com.rpglore.config.ServerConfig;
-import net.minecraft.network.FriendlyByteBuf;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * Chooses what happens to a duplicate lore book the player walks over:
- * {@code storeAsSpare = true} absorbs it into the spare bank, {@code false} leaves it
- * on the ground. Idempotent set rather than a toggle, so the client and server cannot
- * end up out of phase.
+ * Chooses what happens to duplicate lore books: {@code storeAsSpare = true} banks spares,
+ * {@code false} leaves them on the ground (idempotent).
  */
-public class ServerboundCodexSetDuplicateModePacket {
+public record ServerboundCodexSetDuplicateModePacket(boolean storeAsSpare)
+        implements CustomPacketPayload {
 
-    private final boolean storeAsSpare;
+    public static final CustomPacketPayload.Type<ServerboundCodexSetDuplicateModePacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_set_duplicate_mode"));
 
-    public ServerboundCodexSetDuplicateModePacket(boolean storeAsSpare) {
-        this.storeAsSpare = storeAsSpare;
+    public static final StreamCodec<ByteBuf, ServerboundCodexSetDuplicateModePacket> STREAM_CODEC =
+            StreamCodec.composite(
+                    ByteBufCodecs.BOOL, ServerboundCodexSetDuplicateModePacket::storeAsSpare,
+                    ServerboundCodexSetDuplicateModePacket::new
+            );
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
-    public void encode(FriendlyByteBuf buf) {
-        buf.writeBoolean(storeAsSpare);
-    }
+    public static void handle(ServerboundCodexSetDuplicateModePacket packet, IPayloadContext ctx) {
+        if (!(ctx.player() instanceof ServerPlayer player)) return;
+        if (!ServerConfig.CODEX_ENABLED.get() || !ServerConfig.CODEX_ALLOW_DUPLICATE_PREVENTION.get()) return;
 
-    public static ServerboundCodexSetDuplicateModePacket decode(FriendlyByteBuf buf) {
-        return new ServerboundCodexSetDuplicateModePacket(buf.readBoolean());
-    }
+        CodexService service = CodexService.get();
+        if (service == null) return;
 
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            ServerPlayer player = ctx.get().getSender();
-            if (player == null) return;
-            if (!ServerConfig.CODEX_ALLOW_DUPLICATE_PREVENTION.get()) return;
-
-            CodexService service = CodexService.get();
-            if (service == null) return;
-
-            service.setDuplicateMode(player, storeAsSpare);
-        });
-        ctx.get().setPacketHandled(true);
+        service.setDuplicateMode(player, packet.storeAsSpare);
     }
 }

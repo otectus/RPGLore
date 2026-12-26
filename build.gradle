@@ -1,83 +1,122 @@
 plugins {
+    id 'java-library'
     id 'eclipse'
     id 'idea'
     id 'maven-publish'
-    id 'net.minecraftforge.gradle' version '[6.0.16,6.2)'
+    id 'net.neoforged.moddev' version '2.0.150'
 }
 
 version = mod_version
 group = mod_group_id
 
 base {
-    archivesName = mod_id
+    archivesName = "${mod_id}-neoforge-${minecraft_version}"
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
-minecraft {
-    mappings channel: mapping_channel, version: mapping_version
+def withCuriosRuntime = project.findProperty('withCuriosRuntime') == 'true'
 
-    copyIdeResources = true
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+configurations {
+    gametestCompileOnly.extendsFrom(configurations.compileOnly)
+    gametestRuntimeOnly.extendsFrom(configurations.runtimeOnly)
+}
+
+neoForge {
+    version = neoforge_version
+
+    parchment {
+        mappingsVersion = parchment_mappings_version
+        minecraftVersion = parchment_minecraft_version
+    }
+
+    addModdingDependenciesTo sourceSets.gametest
+
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+        "${mod_id}_gametest" {
+            sourceSet sourceSets.gametest
+        }
+    }
 
     runs {
         configureEach {
-            workingDirectory project.file('run')
-
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'debug'
-
-            mods {
-                "${mod_id}" {
-                    source sourceSets.main
-                }
-            }
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.INFO
+            loadedMods = [mods."${mod_id}"]
         }
 
         client {
-            property 'forge.enabledGameTestNamespaces', mod_id
+            client()
+            gameDirectory = project.file('run-client')
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
         }
 
         server {
-            property 'forge.enabledGameTestNamespaces', mod_id
-            args '--nogui'
-        }
-
-        data {
-            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+            server()
+            gameDirectory = project.file('run-server')
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
         }
 
         gameTestServer {
-            property 'forge.enabledGameTestNamespaces', mod_id
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+            loadedMods = [mods."${mod_id}", mods."${mod_id}_gametest"]
+            gameDirectory = project.file(withCuriosRuntime ? 'run-gametest-curios' : 'run-gametest')
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+            systemProperty 'rpg_lore.gametest.expectCurios', withCuriosRuntime.toString()
         }
+
+        data {
+            data()
+            gameDirectory = project.file('run-data')
+            programArguments.addAll(
+                    '--mod', mod_id,
+                    '--all',
+                    '--output', file('src/generated/resources/').absolutePath,
+                    '--existing', file('src/main/resources/').absolutePath
+            )
+        }
+    }
+
+    unitTest {
+        enable()
+        testedMod = mods."${mod_id}"
+        loadedMods = [mods."${mod_id}"]
     }
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
-def skipCuriosRuntime = gradle.startParameter.taskNames.any {
-    it.endsWith('runGameTestServer') || it.endsWith('runData')
-}
-
 repositories {
     mavenCentral()
-
     maven {
-        name = "Curios Maven"
-        url = "https://maven.theillusivec4.top/"
+        name = 'Curios Maven'
+        url = 'https://maven.theillusivec4.top/'
+        content { includeGroup 'top.theillusivec4.curios' }
+    }
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
     }
 }
 
 dependencies {
-    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-
-    // Curios API - soft dependency (mod works without it, enhanced if present)
-    compileOnly fg.deobf("top.theillusivec4.curios:curios-forge:5.4.7+1.20.1:api")
-    // Curios ships an SRG-named mixin refmap that the official-mappings dev runtime
-    // does not remap, so its AccessorEntity mixin aborts boot. Neither headless run
-    // needs it: the GameTests never exercise Curios (CuriosCompat is guarded by
-    // isLoaded()), and datagen only writes tags, so keep it out of both.
-    if (!skipCuriosRuntime) {
-        runtimeOnly fg.deobf("top.theillusivec4.curios:curios-forge:5.4.7+1.20.1")
+    // Curios API - optional soft dependency (full standalone functionality without it)
+    compileOnly "top.theillusivec4.curios:curios-neoforge:${curios_version}"
+    if (withCuriosRuntime) {
+        runtimeOnly("top.theillusivec4.curios:curios-neoforge:${curios_version}") { transitive = false }
     }
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
@@ -86,15 +125,21 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    systemProperty 'rpglore.projectDir', projectDir.absolutePath
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
 }
 
-processResources {
+tasks.named('processResources', ProcessResources).configure {
     var replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
-            forge_version          : forge_version,
-            forge_version_range    : forge_version_range,
+            neoforge_version       : neoforge_version,
+            neoforge_version_range : neoforge_version_range,
             loader_version_range   : loader_version_range,
+            curios_version_range   : curios_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
             mod_license            : mod_license,
@@ -103,28 +148,87 @@ processResources {
             mod_description        : mod_description,
     ]
     inputs.properties replaceProperties
+    filteringCharset = 'UTF-8'
 
-    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
-        expand replaceProperties + [project: project]
+    filesMatching(['META-INF/neoforge.mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties
     }
+}
+
+tasks.named('processGametestResources', ProcessResources).configure {
+    var replaceProperties = [
+            mod_id     : mod_id,
+            mod_version: mod_version,
+            mod_license: mod_license,
+    ]
+    inputs.properties replaceProperties
+    filteringCharset = 'UTF-8'
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand replaceProperties
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }
 
 jar {
     manifest {
         attributes([
-                'Specification-Title'     : mod_id,
-                'Specification-Vendor'    : mod_authors,
-                'Specification-Version'   : '1',
-                'Implementation-Title'    : project.name,
-                'Implementation-Version'  : project.jar.archiveVersion,
-                'Implementation-Vendor'   : mod_authors,
-                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+                'Specification-Title'    : mod_id,
+                'Specification-Vendor'   : mod_authors,
+                'Specification-Version'  : '1',
+                'Implementation-Title'   : project.name,
+                'Implementation-Version' : mod_version,
+                'Implementation-Vendor'  : mod_authors,
+                'RPG-Lore-Network-Protocol': '3'
         ])
     }
-
-    finalizedBy 'reobfJar'
 }
 
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
+tasks.register('checkSideAndCompatIsolation') {
+    group = 'verification'
+    description = 'Verifies client-only imports and optional Curios references stay strictly isolated.'
+    doLast {
+        def srcDir = file("$projectDir/src/main/java/com/rpglore")
+        def violations = []
+        srcDir.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+            if (!f.name.endsWith('.java')) return
+            def rel = f.absolutePath.replace('\\', '/')
+            def isClientFile = rel.contains('/client/')
+            def isCuriosFile = f.name == 'CuriosBridge.java'
+            def text = f.getText('UTF-8')
+            text.eachLine { rawLine ->
+                def line = rawLine.trim()
+                if (!line.startsWith('import ')) return
+                def imp = line.substring(7).replace('static ', '').replaceAll(';.*$', '').trim()
+                if (!isClientFile && (imp.startsWith('net.minecraft.client.')
+                        || imp.startsWith('com.mojang.blaze3d.')
+                        || imp.startsWith('net.neoforged.neoforge.client.')
+                        || imp.startsWith('org.lwjgl.'))) {
+                    violations << "${f.name}: client-only import ${imp}"
+                }
+                if (!isClientFile && imp.startsWith('com.rpglore.client.') && !text.contains('FMLEnvironment')) {
+                    violations << "${f.name}: client class import ${imp} without FMLEnvironment guard"
+                }
+                if (!isCuriosFile && imp.startsWith('top.theillusivec4.curios.')) {
+                    violations << "${f.name}: Curios import ${imp} outside CuriosCompat"
+                }
+            }
+        }
+        if (!violations.isEmpty()) {
+            throw new GradleException('Side/compat isolation violated:\n  ' + violations.join('\n  '))
+        }
+        println 'Side and optional-compat isolation checks passed.'
+    }
+}
+
+tasks.named('check').configure {
+    dependsOn 'checkSideAndCompatIsolation'
 }

@@ -1,34 +1,27 @@
 package com.rpglore.network;
 
-import com.rpglore.codex.LoreCodexClientHelper;
-import net.minecraft.network.FriendlyByteBuf;
+import com.rpglore.RpgLoreMod;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
-import java.util.function.Supplier;
+public record ClientboundCodexOpenBookPacket(ItemStack bookStack)
+        implements CustomPacketPayload {
 
-public class ClientboundCodexOpenBookPacket {
+    public static final CustomPacketPayload.Type<ClientboundCodexOpenBookPacket> TYPE =
+            new CustomPacketPayload.Type<>(
+                    ResourceLocation.fromNamespaceAndPath(RpgLoreMod.MODID, "codex_open_book"));
 
-    private final ItemStack bookStack;
+    public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundCodexOpenBookPacket> STREAM_CODEC =
+            StreamCodec.composite(
+                    ItemStack.STREAM_CODEC, ClientboundCodexOpenBookPacket::bookStack,
+                    ClientboundCodexOpenBookPacket::new
+            );
 
-    public ClientboundCodexOpenBookPacket(ItemStack bookStack) {
-        this.bookStack = bookStack;
-    }
-
-    public void encode(FriendlyByteBuf buf) {
-        buf.writeItem(bookStack);
-    }
-
-    public static ClientboundCodexOpenBookPacket decode(FriendlyByteBuf buf) {
-        return new ClientboundCodexOpenBookPacket(buf.readItem());
-    }
-
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() ->
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> () -> LoreCodexClientHelper.openBookFromCodex(bookStack)));
-        ctx.get().setPacketHandled(true);
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 }

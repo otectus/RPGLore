@@ -1,10 +1,19 @@
 {
   "homepage": "https://github.com/otectus/RPGLore",
   "promos": {
-    "1.20.1-latest": "2.1.1",
-    "1.20.1-recommended": "2.1.1"
+    "1.21.1-latest": "2.2.2",
+    "1.21.1-recommended": "2.2.2",
+    "1.20.1-latest": "2.2.2",
+    "1.20.1-recommended": "2.2.2"
+  },
+  "1.21.1": {
+    "2.2.2": "Full feature parity with Forge 1.20.1 v2.2.2 on NeoForge 1.21.1: Lore Codex browser with compact icon ribbons, datapacks, loot-table & advancement acquisition, interactive text reader, Curios 9.x support, lectern/bookshelf tags, /rpglore validate & codex commands, 60 locales, public API, and seamless upgrade from NeoForge 1.0.0. See CHANGELOG.md.",
+    "1.0.0": "Initial NeoForge 1.21.1 release."
   },
   "1.20.1": {
+    "2.2.2": "Compact icon-only Codex ribbon tabs, parchment contrast & bookplate reader polish, and reorganized documentation. See CHANGELOG.md.",
+    "2.2.1": "Lore Codex browser search/filter/sort/favorites/unread markers, datapack books, loot-table & advancement acquisition, interactive text, /rpglore validate, and public API.",
+    "2.1.2": "Soulbound Codex death/respawn persistence hardening and Curios slot localization.",
     "2.1.1": "Critical fix: soulbound Codex was destroyed on death. Fixed Curios codex slot never being assigned, duplicate-prevention toggle missing on first Codex open, keepInventory duplication, and hardcoded English bypassing translations. See CHANGELOG.md.",
     "2.1.0": "Duplicate lore books are absorbed as banked spare copies; extraction draws down the spare bank.",
     "2.0.6": "Lore Codex storable in Chiseled Bookshelves and placeable on Lecterns.",

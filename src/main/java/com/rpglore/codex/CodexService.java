@@ -10,7 +10,6 @@ import com.rpglore.network.ClientboundCodexCatalogPacket;
 import com.rpglore.network.ClientboundCodexPlayerStatePacket;
 import com.rpglore.network.ModNetwork;
 import com.rpglore.registry.ModItems;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -31,20 +30,10 @@ import java.util.UUID;
 
 /**
  * Centralizes all Codex state mutations. Every method that changes Codex state
- * atomically updates: SavedData -> item NBT cache -> client sync packet.
+ * atomically updates: SavedData -> item DataComponent cache -> client sync payload.
  * This eliminates drift between the three state locations.
  *
- * <p><b>Threading:</b> the singleton {@code instance} is lifecycle-managed from
- * {@link com.rpglore.RpgLoreMod#onServerStarting} / {@code onServerStopped} on
- * the main server thread. All mutation methods ({@link #collectBook}, etc.) must
- * be called on the main server thread — they touch SavedData and player
- * inventories. Packet handlers that invoke these methods MUST wrap the call in
- * {@code ctx.enqueueWork(...)}; Forge does not auto-queue in 1.20.1.
- *
- * <p>The {@code volatile} on {@code instance} is a cheap safety belt so that a
- * packet-decoder-thread read of {@link #get()} sees the init/clear transition
- * without torn state — even though dispatched work should always run on the
- * main thread afterwards.
+ * <p><b>Threading:</b> all mutations run on the server main thread.
  */
 public final class CodexService {
 
@@ -84,24 +73,14 @@ public final class CodexService {
 
     // --- Mutations ---
 
-    /**
-     * Adds a book to the player's Codex collection.
-     * @return true if the book was newly added
-     */
     public boolean collectBook(ServerPlayer player, String bookId) {
         boolean added = codexData.addBook(player.getUUID(), bookId, player.level().getGameTime());
         if (added) {
-            // With uncollected names hidden, this entry just went from redacted to
-            // full, so the catalog itself changed for this player and must be resent.
             syncAll(player, !ServerConfig.CODEX_REVEAL_UNCOLLECTED_NAMES.get());
         }
         return added;
     }
 
-    /**
-     * Marks a collected book as read (the Codex opened it).
-     * @return true if the book flipped from unread to read
-     */
     public boolean markRead(ServerPlayer player, String bookId) {
         boolean changed = codexData.markRead(player.getUUID(), bookId);
         if (changed) {
@@ -110,10 +89,6 @@ public final class CodexService {
         return changed;
     }
 
-    /**
-     * Sets the favorite flag on a collected book. Uncollected ids are ignored.
-     * @return true if the flag changed
-     */
     public boolean setFavorite(ServerPlayer player, String bookId, boolean favorite) {
         boolean changed = codexData.setFavorite(player.getUUID(), bookId, favorite);
         if (changed) {
@@ -122,11 +97,6 @@ public final class CodexService {
         return changed;
     }
 
-    /**
-     * Banks one spare copy of an already-collected book (a duplicate the player
-     * absorbed). The book's master entry is untouched; only the extractable
-     * spare-copy count increases.
-     */
     public void bankDuplicate(ServerPlayer player, String bookId) {
         codexData.addCopy(player.getUUID(), bookId);
         syncAll(player, false);
@@ -141,7 +111,9 @@ public final class CodexService {
      * extractable) and resyncs so the UI reflects the new count.
      */
     public ExtractResult extractCopy(ServerPlayer player, String bookId) {
-        if (!ServerConfig.CODEX_ALLOW_COPY.get()) return ExtractResult.DISABLED;
+        if (!ServerConfig.CODEX_ENABLED.get() || !ServerConfig.CODEX_ALLOW_COPY.get()) {
+            return ExtractResult.DISABLED;
+        }
 
         UUID uuid = player.getUUID();
         if (!codexData.hasBook(uuid, bookId)) return ExtractResult.INVALID;
@@ -155,11 +127,10 @@ public final class CodexService {
         // Draw down the spare bank; nothing to extract if empty
         if (!codexData.consumeCopy(uuid, bookId)) return ExtractResult.NO_COPIES;
 
-        // Create a physical copy with generation incremented to mark it as a copy
-        ItemStack copy = LoreBookItem.createStack(optDef.get());
-        CompoundTag copyTag = copy.getOrCreateTag();
-        int newGen = Math.min(copyTag.getInt("generation") + 1, 3);
-        copyTag.putInt("generation", newGen);
+        // Create a physical copy with generation incremented (capped at 3)
+        LoreBookDefinition def = optDef.get();
+        int newGen = Math.min(def.generation() + 1, 3);
+        ItemStack copy = LoreBookItem.createStack(def, player.registryAccess(), newGen);
 
         player.getInventory().add(copy);
 
@@ -170,70 +141,53 @@ public final class CodexService {
         return ExtractResult.SUCCESS;
     }
 
-    /**
-     * Removes a book from the player's Codex collection.
-     * @return true if the book was removed
-     */
     public boolean removeBook(ServerPlayer player, String bookId) {
         boolean removed = codexData.removeBook(player.getUUID(), bookId);
         if (removed) {
-            // The entry may need to fall back to its redacted form
             syncAll(player, !ServerConfig.CODEX_REVEAL_UNCOLLECTED_NAMES.get());
         }
         return removed;
     }
 
-    /**
-     * Clears all collected books for a player.
-     */
     public void resetPlayer(ServerPlayer player) {
         codexData.clearPlayer(player.getUUID());
         syncAll(player, !ServerConfig.CODEX_REVEAL_UNCOLLECTED_NAMES.get());
     }
 
-    /**
-     * Chooses how duplicates are handled: absorbed into the spare bank, or left on
-     * the ground. Idempotent — the caller states the mode it wants, so a lost packet
-     * cannot leave the client showing the opposite of the stored value.
-     */
     public void setDuplicateMode(ServerPlayer player, boolean storeAsSpare) {
         codexData.setPreventDuplicates(player.getUUID(), !storeAsSpare);
         syncAll(player, false);
     }
 
-    /** Drops the cached catalog revision for a player who has left. */
     public void forgetPlayer(UUID uuid) {
         lastSentRevision.remove(uuid);
     }
 
     /**
-     * Grants a Codex item to a player. Handles full inventory by dropping.
-     * Only marks as granted after successful delivery.
+     * Grants a Codex item to a player. Handles full inventory by spawning an ItemEntity
+     * directly at the player's feet (bypassing {@code Player.drop}, which triggers the
+     * soul-bound {@code ItemTossEvent} guard).
+     *
      * @return true if the Codex was delivered
      */
     public boolean grantCodex(ServerPlayer player) {
         UUID uuid = player.getUUID();
 
-        // Already granted
         if (codexData.hasEverReceivedCodex(uuid)) return false;
 
-        // Already has one (inventory or Curios)
         if (!LoreCodexItem.findCodex(player).isEmpty()) {
             codexData.markCodexGranted(uuid);
             return false;
         }
 
         ItemStack codex = new ItemStack(ModItems.LORE_CODEX.get());
-        LoreCodexItem.syncItemNbt(codex, codexData, uuid);
+        LoreCodexItem.syncItemSummary(codex, codexData, uuid);
 
         if (!player.getInventory().add(codex)) {
-            // Inventory full — put the Codex into the world directly. Player.drop would post
-            // an ItemTossEvent, and the soul-bound guard cancels that toss and pushes the stack
-            // back at the inventory that just refused it, which destroys the Codex.
             ItemEntity drop = new ItemEntity(player.level(),
                     player.getX(), player.getY(), player.getZ(), codex);
             drop.setNoPickUpDelay();
-            drop.setThrower(uuid);
+            drop.setThrower(player);
             player.level().addFreshEntity(drop);
             RpgLoreMod.LOGGER.info("Dropped the Codex for {} at their feet — inventory was full",
                     player.getName().getString());
@@ -244,9 +198,7 @@ public final class CodexService {
     }
 
     /**
-     * Prunes stale entries from both tracking systems and resyncs the players a reload could
-     * have affected: those whose state was pruned, and those holding a catalog revision the
-     * registry has since moved past. A reload that changed nothing sends no packets.
+     * Prunes stale entries from both tracking systems and resyncs affected online players.
      */
     public void pruneAndResync(MinecraftServer server) {
         Set<UUID> pruned = new HashSet<>();
@@ -267,32 +219,18 @@ public final class CodexService {
         }
     }
 
-    /**
-     * Re-syncs a specific player's Codex item NBT and client cache.
-     */
     public void resyncPlayer(ServerPlayer player) {
         syncAll(player, true);
     }
 
     // --- Private ---
 
-    /**
-     * Atomically updates all three state locations:
-     * 1. SavedData (already done by caller)
-     * 2. Item NBT cache on the held Codex
-     * 3. Client packets
-     *
-     * <p>The catalog is only resent when the registry revision moved past what this
-     * player was last sent, or when {@code catalogChanged} says the redaction of one
-     * of their entries flipped. Everything else sends player state alone.
-     */
     private void syncAll(ServerPlayer player, boolean catalogChanged) {
         UUID uuid = player.getUUID();
 
-        // Update item NBT on the player's Codex (if they have one)
         ItemStack codexStack = LoreCodexItem.findCodex(player);
         if (!codexStack.isEmpty()) {
-            LoreCodexItem.syncItemNbt(codexStack, codexData, uuid);
+            LoreCodexItem.syncItemSummary(codexStack, codexData, uuid);
         }
 
         int revision = LoreBookRegistry.getRevision();
@@ -307,17 +245,11 @@ public final class CodexService {
                 new ClientboundCodexPlayerStatePacket(buildPlayerState(player, revision)), player);
     }
 
-    /**
-     * Builds the catalog as this player is allowed to see it. This is the one place
-     * the hidden-name rule is applied: uncollected books are redacted unless the
-     * server config reveals their names.
-     */
     private List<CodexCatalogEntry> buildCatalogFor(ServerPlayer player) {
         UUID uuid = player.getUUID();
         boolean reveal = ServerConfig.CODEX_REVEAL_UNCOLLECTED_NAMES.get();
         boolean hints = ServerConfig.CODEX_ENABLE_DISCOVERY_HINTS.get();
 
-        // Sorted for a stable wire order across syncs
         Set<String> eligibleIds = new TreeSet<>(LoreBookRegistry.getCodexEligibleIds());
         List<CodexCatalogEntry> catalog = new ArrayList<>(eligibleIds.size());
 
@@ -336,7 +268,6 @@ public final class CodexService {
         return catalog;
     }
 
-    /** Builds the player's own state: one entry per collected, still-eligible book. */
     private CodexPlayerState buildPlayerState(ServerPlayer player, int revision) {
         UUID uuid = player.getUUID();
         Set<String> eligibleIds = LoreBookRegistry.getCodexEligibleIds();
