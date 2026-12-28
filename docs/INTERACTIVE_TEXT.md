@@ -1,6 +1,11 @@
 # Interactive text in lore books
 
+> [!NOTE]
+> **Platform scope:** Interactive click/hover handling, `reader.allowRunCommandClicks`, two-line title auto-scaling, and the 2.2.2 bookplate/content reader layout are **Forge `1.20.1` (`v2.2.2`)** features. The legacy **NeoForge `1.21.1` (`1.0.0`)** CurseForge build predates these book reader upgrades.
+
 Pack authors can add rich formatting, hover tooltips, clickable links, and page jumps inside lore book pages using vanilla Minecraft JSON text components. RPG Lore adds no custom markup—everything uses standard vanilla component JSON.
+
+![RPG Lore screenshot showing interactive book page in Minecraft](/screenshots/docs/rpg-lore/rpglore-interactive-book-page.webp "Hover tooltips, underlined clickable page jumps, and styled text components rendered on parchment.")
 
 ## Page format
 
@@ -62,7 +67,7 @@ A `clickEvent` triggers an action when clicked on any **content page** (the auto
 | `suggest_command` | Pastes `value` into the player's chat input without running it | Always enabled |
 | `copy_to_clipboard` | Copies `value` to the player's clipboard | Always enabled |
 | `open_url` | Opens Minecraft's standard URL confirmation screen | Always enabled |
-| `change_page` | Jumps to a content page inside the same book | **1-based content page number** (excludes title page) |
+| `change_page` | Jumps to a content page inside the same book; hovering previews `Page X of Y` in gold (for target pages `>= 1` when no custom `hoverEvent` is present) | **1-based content page number** (excludes title page) |
 | `run_command` | Executes a command as the player | **Blocked by default** (`reader.allowRunCommandClicks = false` in `server.toml`) |
 | `open_file` | Opens a local file path | **Always blocked** for security |
 
@@ -97,6 +102,9 @@ Because lore packs are frequently installed from third-party sources, `run_comma
 allowRunCommandClicks = true
 ```
 
+> [!NOTE]
+> Because `reader.allowRunCommandClicks` is synced to clients inside the Codex player-state packet, `codex.enabled` must remain `true` for clients to receive the opt-in flag.
+
 ## Translate components
 
 You can use vanilla `"translate"` components backed by translation keys in your resource pack:
@@ -108,17 +116,19 @@ You can use vanilla `"translate"` components backed by translation keys in your 
 }
 ```
 
-## Auto-generated title page wrapping
+## Auto-generated title page & content layout
 
-Page `0` is generated automatically from `title`, `title_color`, `author`, and `author_color`:
+Page `0` is rendered inside an **ornamental bookplate frame with gold-accented corner brackets**, generated automatically from `title`, `title_color`, `author`, and `author_color` (`CodexColorUtil.ensureParchmentContrast` clamps colors into deep manuscript ink tones with max RGB channel `<= 44`, pulling bright yellows/golds toward rich sepia-bronze against cream parchment):
 
-1. **Title:** Drawn at `1.5x` base size, bold and centered, across at most **2 lines**. RPG Lore tests scale multipliers from `1.0` down to `0.75` in `0.05` steps and chooses the largest multiplier that fits two lines. If the title still exceeds two lines at `0.75`, the second line is truncated with `...`.
-2. **Ornament:** `* * *` drawn centered below the title.
-3. **Author:** `By <author>` drawn bold and centered below the ornament, wrapped to the `114` px page text width and truncated with `...` only if it runs out of vertical space.
+1. **Title:** Drawn at `1.5×` base size, bold and centered, across at most **2 lines**. RPG Lore tests scale multipliers from `1.0` down to `0.75` in `0.05` steps and chooses the largest multiplier that fits two lines. If the title still exceeds two lines at `0.75`, the second line is truncated with `...`.
+2. **Ornament:** A drawn **diamond fleuron divider** centered below the title.
+3. **Author:** `By <author>` drawn in regular weight, centered below the ornament in deep sepia ink (or clamped `author_color`), wrapped to the `114` px page text width and truncated with `...` only if it runs out of vertical space inside the frame.
+
+On **content pages (`page 1+`)**, `BookTextLayout.lineStep` adapts vertical line spacing from `11px` on short pages/TOCs down to `9px` on dense pages (`128px` text height), colored spans pass through `CodexColorUtil.ensureParchmentContrast`, custom dark-ink page arrows handle navigation, and hovering clickable lines shows a subtle tint highlight + left accent bar (plus a `Page X of Y` hover tooltip on `change_page` links).
 
 ## Complete copy-pasteable example
 
-You can drop this directly into `config/rpg_lore/books/interactive_text_example.json` (also available in [interactive_text_example.json](examples/interactive_text_example.json)), run `/rpglore validate rpg_lore:interactive_text_example`, reload with `/rpglore reload`, and test it with `/rpglore give @s rpg_lore:interactive_text_example`:
+Drop this directly into `config/rpg_lore/books/interactive_text_example.json` (also available in [interactive_text_example.json](examples/interactive_text_example.json)), reload with `/rpglore reload`, inspect diagnostics with `/rpglore validate rpg_lore:interactive_text_example`, and test it with `/rpglore give @s rpg_lore:interactive_text_example`:
 
 ```json
 {

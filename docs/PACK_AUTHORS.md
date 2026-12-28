@@ -1,6 +1,9 @@
 # Pack authors
 
-RPG Lore loads every lore book from JSON files—no Java code required. Pack makers can ship books inside **datapacks**, configure overrides in **`config/rpg_lore/books/`**, combine mob/boss drops, chest loot tables, and advancements on a single book, and verify everything in-game with `/rpglore validate`.
+RPG Lore loads every lore book from JSON files—no Java code required. On **Forge `1.20.1` (`v2.2.2`)**, pack makers can ship books inside **datapacks**, configure overrides in **`config/rpg_lore/books/`**, combine mob/boss drops, chest loot tables, and advancements on a single book, and inspect validation diagnostics in-game with `/rpglore validate`.
+
+> [!NOTE]
+> **Platform scope:** Datapack loading, `format_version`, the `acquisition` array (`entity_drop`, `loot_table`, `advancement`), Codex metadata (`category`, `tags`, `discovery_hint`, `series`, `series_order`, `codex_exclude`, `show_glint`), and `/rpglore validate` are **Forge `1.20.1` (`v2.2.2`)** features. The legacy **NeoForge `1.21.1` (`1.0.0`)** CurseForge build only supports basic config-folder JSON books with `drop_conditions`.
 
 ## Loading layers and precedence
 
@@ -9,16 +12,17 @@ RPG Lore merges two definition layers at runtime:
 | Layer | Location | Subfolders | Default book ID | Reloaded by |
 |---|---|---|---|---|
 | **Datapack** (base) | `data/<namespace>/rpg_lore/books/<path>.json` | Supported (`history/fall.json` -> `<namespace>:history/fall`) | `<namespace>:<path>` | `/reload` (or world start) |
-| **Config** (override) | `config/rpg_lore/books/<filename>.json` | **Not scanned** (top-level `.json` files only) | `rpg_lore:<filename>` | `/rpglore reload`, `/reload`, or world start |
+| **Config** (override) | `config/rpg_lore/books/<filename>.json` | **Not scanned** (top-level `.json` files only) | `rpg_lore:<filename>` | `/rpglore reload` (or world start) |
 
+- **Two independent reload triggers:** `/reload` rescans **only** the datapack layer from disk and re-merges it with the already-loaded config layer in memory. `/rpglore reload` rescans **only** `config/rpg_lore/books/` from disk and merges it onto the active datapack layer. If you edit both layers, run both `/reload` and `/rpglore reload`.
 - **Explicit `id` field:** Any book JSON may declare `"id": "my_pack:custom_id"` to override the path-derived ID (must be a valid Minecraft `ResourceLocation`).
 - **Config overrides datapack:** If a config file and a datapack file share the same ID, the config version always wins and an `INFO` message is logged so server owners can audit overrides.
 - **Duplicates within one layer:** Sources in a layer are processed in alphabetical display-path order. The first valid source for an ID wins; later duplicates produce a warning and are skipped.
-- **Datapack `pack_format`:** `15` for Minecraft 1.20.1.
+- **Datapack `pack_format`:** `15` for Minecraft `1.20.1`.
 
 ## Book JSON schema
 
-Every `.json` file defines one JSON object. Unknown keys trigger a warning with `"Did you mean ...?"` suggestions—except keys starting with `_` (such as `"_comment"`) or containing `:` which are silently ignored as extension namespaces.
+Every `.json` file defines one JSON object. Unknown keys trigger a warning with `"Did you mean ...?"` suggestions (within edit distance `2`)—except keys starting with `_` (such as `"_comment"`) or containing `:` which are silently ignored as extension namespaces.
 
 ### Core and metadata fields
 
@@ -26,8 +30,8 @@ Every `.json` file defines one JSON object. Unknown keys trigger a warning with 
 |---|---|---|---|---|
 | `format_version` | int | No | `1` | Only version `1` is supported; any other value fails to load |
 | `id` | string | No | *(derived)* | Explicit `ResourceLocation` ID (e.g., `"my_pack:ancient_edict"`) |
-| `title` | string | **Yes** | — | Displayed on item name, Codex, and title page. Non-empty; titles over `48` chars produce a warning (still loaded; long titles >32 chars work properly) |
-| `pages` | array | **Yes** | — | Non-empty array of plain strings or JSON text component objects/strings. Capped at `200` pages with a warning. See [Interactive text](INTERACTIVE_TEXT.md) |
+| `title` | string | **Yes** | — | Displayed on item name, Codex, and title page. Non-empty; titles over `48` chars produce a warning (still loaded; long titles >32 chars work properly in RPG Lore's reader) |
+| `pages` | array | **Yes** | — | Non-empty array of plain strings, inline JSON text component objects, or serialized JSON component strings. Capped at `200` pages with a warning. See [Interactive text](INTERACTIVE_TEXT.md) |
 | `author` | string | No | `"Unknown"` | Displayed on title page and tooltips |
 | `generation` | int | No | `0` | `0` = Original, `1` = Copy, `2` = Copy of Copy, `3` = Tattered. Clamped to `0..3` with warning |
 | `weight` | number | No | `1.0` | Selection weight when competing with other books. Clamped to minimum `0.01` with warning if `<= 0` |
@@ -42,8 +46,8 @@ Every `.json` file defines one JSON object. Unknown keys trigger a warning with 
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `title_color` | string | `"FFFF55"` | 6-digit hex color (leading `#` optional), used on item name, Codex row, and title page |
-| `author_color` | string | `"AAAAAA"` / `"555555"` | 6-digit hex color (defaults to gray `#AAAAAA` in item tooltips and `#555555` on the book's title page) |
+| `title_color` | string | `"FFFF55"` | 6-digit hex color (leading `#` optional). Used on item name (`#FFFF55` default), title page, and Codex row; clamped by `CodexColorUtil` into deep manuscript ink on parchment (omitted `title_color` uses dark ink `#21140C` in Codex rows) |
+| `author_color` | string | `"AAAAAA"` / `"555555"` | 6-digit hex color (defaults to gray `#AAAAAA` in item tooltips and `#555555` raw default on the title page, clamped by `CodexColorUtil` to deep sepia `#261911` for parchment contrast) |
 | `description` | string | *(none)* | Italic summary line shown in the item tooltip below `----------` |
 | `description_color` | string | `"55FFFF"` | 6-digit hex color for `description` |
 | `hide_generation` | boolean | `false` | Hides the `Original` / `Copy` generation label in the item tooltip |
@@ -56,7 +60,7 @@ Books can enter the world through three additive rule types inside an `"acquisit
 > [!WARNING]
 > **Important fallback rule for chest-only or advancement-only books:**
 > If a book defines **neither** `"drop_conditions"` **nor** any `"type": "entity_drop"` rule inside `"acquisition"`, RPG Lore automatically adds a default `entity_drop` rule for backward compatibility—meaning mobs will still drop it at `globalDropChance`!
-> To make a book obtainable **only** from chests or advancements (never from mob drops), explicitly add `{ "type": "entity_drop", "base_chance": 0.0 }` inside `"acquisition"`.
+> To make a book obtainable **only** from chests or advancements (never from mob drops), explicitly add `{ "type": "entity_drop", "base_chance": 0.0 }` (or `"chance": 0.0`) inside `"acquisition"`.
 
 ### 1. Mob & boss drops (`entity_drop` / `drop_conditions`)
 
@@ -78,8 +82,8 @@ Each `"type": "entity_drop"` rule (or top-level `"drop_conditions"` object) acce
 
 **How drop rolls work:**
 1. Global gates run first: `acquisition.enableEntityDrops`, `drops.allowNonPlayerKills`, and `drops.onlyHostileMobs`.
-2. Books with an explicit `base_chance` / `chance` are evaluated first, independently rolling `random < base_chance`, up to `drops.maxBooksPerKill`. Setting `"base_chance": 0.0` never drops.
-3. If `droppedCount < maxBooksPerKill` and books without `base_chance` match, the global pool rolls `globalDropChance` (+`0.01` per Looting level if `drops.lootScaling = true`), then samples without replacement up to the remaining `maxBooksPerKill` slots using `weight` (when `drops.enablePerBookWeights = true`).
+2. Books with an explicit `base_chance` / `chance` are evaluated first, independently rolling `random < base_chance`, up to `drops.maxBooksPerKill`. Setting `"base_chance": 0.0` never drops. (`drops.lootScaling` does not modify explicit `base_chance` / `chance` overrides.)
+3. If `droppedCount < maxBooksPerKill` and books without `base_chance` match, the global pool rolls `globalDropChance` (`+0.01` per Looting level if `drops.lootScaling = true`), then samples without replacement up to the remaining `maxBooksPerKill` slots using `weight` (when `drops.enablePerBookWeights = true`).
 4. A book with multiple `entity_drop` rules can drop at most once per kill (first matching rule wins).
 
 ### 2. Loot tables (`loot_table`)
@@ -89,9 +93,9 @@ Injects the book into chests, fishing tables, archaeology, or other non-entity l
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `type` | string | **Yes** | — | Must be `"loot_table"` |
-| `loot_tables` | array of IDs | **Yes** | — | Non-empty list of loot table IDs, e.g. `["minecraft:chests/ancient_city", "minecraft:chests/stronghold_library"]` |
+| `loot_tables` | array of IDs | **Yes** | — | Non-empty list of valid loot table `ResourceLocation` IDs, e.g. `["minecraft:chests/ancient_city", "minecraft:chests/stronghold_library"]` |
 | `chance` | number | No | `1.0` | Probability (`0.0` – `1.0`) this rule enters the selection pool for that chest/table roll |
-| `weight` | number | No | `1.0` | Rule selection weight (`> 0`). Effective weight is `rule.weight * (enablePerBookWeights ? book.weight : 1.0)` |
+| `weight` | number | No | `1.0` | Rule selection weight (`> 0`; clamped to `0.01`). Effective weight is `rule.weight * (enablePerBookWeights ? book.weight : 1.0)` |
 
 - At most **one** lore book is injected per loot-table generation (candidates that pass their `chance` roll compete by weight).
 - `max_copies_per_player` does **not** apply to loot-table rules because chests may generate without a specific player.
@@ -103,7 +107,7 @@ Grants a book when a player earns any of the listed advancements.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `type` | string | **Yes** | — | Must be `"advancement"` |
-| `advancements` | array of IDs | **Yes** | — | Non-empty list of advancement IDs, e.g. `["minecraft:story/enter_the_end"]` |
+| `advancements` | array of IDs | **Yes** | — | Non-empty list of valid advancement `ResourceLocation` IDs, e.g. `["minecraft:story/enter_the_end"]` |
 | `delivery` | string | No | `"codex"` | `"codex"` collects the entry directly into the player's Codex (no-op if already collected); `"inventory"` gives a physical copy (once per player per book, even if the advancement is revoked and re-earned) |
 
 ## Complete copy-pasteable examples
@@ -260,13 +264,12 @@ Notice the explicit `entity_drop` rule with `"chance": 0.0` so ordinary mobs nev
 
 If you use `"translate"` components inside book pages, ship your translation keys in a standard resource pack (`assets/<namespace>/lang/en_us.json`, `pack_format: 15`). Pack makers can also override RPG Lore's custom textures via resource packs:
 
-- `assets/rpg_lore/textures/gui/book.png` — custom Lore Book reader background
-- `assets/rpg_lore/textures/gui/codex.png` — custom Lore Codex GUI, ribbons, and icons
+- `assets/rpg_lore/textures/gui/book.png` — custom Lore Book reader background and page arrows
+- `assets/rpg_lore/textures/gui/codex.png` — custom Lore Codex GUI, ribbons, search icons, and row sprites
 - `assets/rpg_lore/textures/item/lore_book.png` and `lore_codex.png` — item icons
-- `assets/rpg_lore/textures/slot/empty_codex_slot.png` — 16x16 Curios empty-slot silhouette
+- `assets/rpg_lore/textures/slot/empty_codex_slot.png` — 16×16 Curios empty-slot silhouette
 
 ## Validation and JSON diagnostics
 
-- RPG Lore parses definitions strictly first (standard quoted keys, no comments, no trailing commas). If strict parsing fails, it tries lenient JSON parsing and attaches a `WARNING` with line and column numbers.
-- Run `/rpglore validate` to scan every source, or `/rpglore validate <book_id>` to inspect a single book's exact line/column, JSON path, and suggested fixes in chat.
-- Test config-folder edits immediately with `/rpglore reload`, and datapack changes with `/reload`.
+- Config files are parsed strictly first (standard quoted keys, no comments, no trailing commas, no trailing content). If strict parsing fails, RPG Lore tries lenient JSON parsing and attaches a `WARNING` with line and column numbers.
+- Apply edits first—`/rpglore reload` for config-folder edits or `/reload` for datapack edits—then run `/rpglore validate` to summarize every source across both layers, or `/rpglore validate <book_id>` to print a single book's exact line/column, JSON path, expected vs. actual types, and typo suggestions in chat.

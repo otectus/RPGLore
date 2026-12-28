@@ -3,29 +3,32 @@ package com.rpglore.codex;
 import java.awt.Color;
 
 /**
- * Adjusts custom lore-book title colors so bright hues remain legible against the
- * Lore Codex's light cream parchment background without mutating already-dark colors.
+ * Adjusts custom lore-book title colors into deep manuscript ink tones so bright
+ * hues remain high-contrast and immune to client mid-tone font washout against
+ * the Lore Codex's aged cream parchment, while preserving already-deep ink colors.
  *
  * <p>Kept free of client-only Minecraft classes so it can be unit tested headlessly.
  */
 public final class CodexColorUtil {
 
-    static final int PARCHMENT_RGB = 0xFFFAEE;
-    private static final double MAX_PARCHMENT_LUMINANCE = 0.16;
-    private static final double TARGET_LUMINANCE = 0.125;
-    private static final int FALLBACK_INK = 0x3B2A1C;
+    static final int PARCHMENT_RGB = 0xFAF1DC;
+    static final int MAX_CHANNEL = 44;
+    private static final double MAX_PARCHMENT_LUMINANCE = 0.016;
+    private static final double TARGET_LUMINANCE = 0.013;
+    private static final int FALLBACK_INK = 0x261911;
 
     private static final double PARCHMENT_LUMINANCE = relativeLuminance(PARCHMENT_RGB);
 
     private CodexColorUtil() {}
 
     /**
-     * Returns {@code rgb} (masked to 24-bit) if it already provides strong contrast
-     * on parchment, or a darkened/warmed variant targeting readable ink contrast.
+     * Returns {@code rgb} (masked to 24-bit) if it already satisfies deep-ink
+     * contrast on parchment, or a darkened/warmed manuscript ink tone with
+     * {@code max(R, G, B) <= 44}.
      */
     public static int ensureParchmentContrast(int rgb) {
         int masked = rgb & 0xFFFFFF;
-        if (relativeLuminance(masked) <= MAX_PARCHMENT_LUMINANCE) {
+        if (maxChannel(masked) <= MAX_CHANNEL && relativeLuminance(masked) <= MAX_PARCHMENT_LUMINANCE) {
             return masked;
         }
 
@@ -37,33 +40,39 @@ public final class CodexColorUtil {
         float s = hsb[1];
         float v = hsb[2];
 
-        // Desaturated bright colors (white, silver, light gray) become clean dark sepia ink
         if (s < 0.12f) {
             return FALLBACK_INK;
         }
 
-        // Pull bright yellows/golds warmer toward burnished bronze (~36 deg) so darkening
-        // produces rich bronze/ochre instead of murky olive green.
+        // Pull bright yellows/golds warmer toward deep burnished bronze (~34 deg)
+        // so darkening yields rich sepia-bronze instead of murky olive.
         float hDeg = h * 360.0f;
         if (hDeg >= 38.0f && hDeg <= 72.0f) {
             float weight = Math.max(0.0f, Math.min(1.0f, 1.0f - Math.abs(hDeg - 54.0f) / 20.0f));
-            hDeg = hDeg - (hDeg - 36.0f) * (0.65f * weight + 0.35f);
+            hDeg = hDeg - (hDeg - 34.0f) * (0.65f * weight + 0.35f);
             h = hDeg / 360.0f;
-            s = s >= 0.4f ? Math.min(1.0f, Math.max(s, 0.75f)) : Math.min(1.0f, s * 1.25f);
+            s = s >= 0.35f ? Math.min(1.0f, Math.max(s, 0.85f)) : Math.min(1.0f, s * 1.3f);
         }
 
         float lo = 0.0f;
-        float hi = v;
+        float hi = Math.min(v, MAX_CHANNEL / 255.0f);
         for (int i = 0; i < 12; i++) {
             float mid = (lo + hi) * 0.5f;
             int candidate = Color.HSBtoRGB(h, s, mid) & 0xFFFFFF;
-            if (relativeLuminance(candidate) > TARGET_LUMINANCE) {
+            if (maxChannel(candidate) > MAX_CHANNEL || relativeLuminance(candidate) > TARGET_LUMINANCE) {
                 hi = mid;
             } else {
                 lo = mid;
             }
         }
         return Color.HSBtoRGB(h, s, lo) & 0xFFFFFF;
+    }
+
+    static int maxChannel(int rgb) {
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        return Math.max(r, Math.max(g, b));
     }
 
     static double contrastAgainstParchment(int rgb) {

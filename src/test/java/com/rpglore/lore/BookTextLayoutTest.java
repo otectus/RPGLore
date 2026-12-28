@@ -70,4 +70,14 @@ class BookTextLayoutTest {
         float scale = BookTextLayout.chooseTitleScale(114, 1.5f, wrapWidth -> 5);
         assertEquals(BookTextLayout.MIN_TITLE_SCALE, scale);
     }
+
+    @Test
+    void lineStepExpandsForShortPagesAndTocsWithoutOverflowingDensePages() {
+        assertEquals(11, BookTextLayout.lineStep(8, 128));
+        assertEquals(11, BookTextLayout.lineStep(11, 128));
+        assertEquals(10, BookTextLayout.lineStep(12, 128));
+        assertEquals(9, BookTextLayout.lineStep(13, 128));
+        assertEquals(9, BookTextLayout.lineStep(14, 128));
+        assertEquals(9, BookTextLayout.lineStep(0, 128));
+    }
 }

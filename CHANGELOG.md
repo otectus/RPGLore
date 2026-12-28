@@ -44,7 +44,7 @@
 - **Duplicate handling naming** -- "duplicate prevention" terminology replaced with "duplicates" control offering two modes: store spares (default) or leave on ground
 - **New server config options** -- `acquisition.enableEntityDrops` (default true), `acquisition.enableLootTables` (default true), `acquisition.enableAdvancements` (default true), `codex.enableDiscoveryHints` (default true), `reader.allowRunCommandClicks` (default false)
 - **New client config options** -- `codex_display.rememberSearch` (default true) and `codex_display.showUnreadMarkers` (default true)
-- **Two-layer reload workflow** -- `/reload` rescans both datapack and config; `/rpglore reload` rescans config only and merges with the existing datapack layer
+- **Two-layer reload workflow** -- `/reload` rescans the datapack layer and merges it with the already-loaded config layer; `/rpglore reload` rescans the config layer and merges it with the existing datapack layer
 - **Auto-regenerating config README** -- `config/rpg_lore/books/_README.txt` regenerates when documentation version increments, keeping field docs current without user intervention
 - **Ribbon controls for Codex browsing** -- category, filter, and sort are now interactive red ribbon tabs that stick out from the book's top-right edge, each showing its role and current value (e.g. "Category: All", "Filter: Collected", "Sort: Default"); left-click cycles forward, Shift-click cycles backward, and all ribbons remain keyboard-accessible and remembered when returning from a book
 - **Codex header layout with 8 books per page** -- removing the button row reflowed the header so the book list now displays eight entries per page instead of seven

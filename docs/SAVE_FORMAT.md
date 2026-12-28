@@ -1,5 +1,8 @@
 # Save format and NBT reference
 
+> [!IMPORTANT]
+> **Forge `1.20.1` (`v2.2.2`) reference:** The `SavedData` files (`rpg_lore_codex.dat`, `rpg_lore_tracking.dat`), v1-to-v2 migration, and Lore Codex item NBT documented below apply to **RPG Lore `2.2.2` on Forge `1.20.1`**. The legacy **NeoForge `1.21.1` (`1.0.0`)** CurseForge build predates world `SavedData` tracking and the Lore Codex.
+
 RPG Lore persists server-side tracking data into two `SavedData` `.dat` files inside the overworld's `data/` folder, plus lightweight NBT tags on physical items. All access runs on the server main thread.
 
 ## Codex save file (`data/rpg_lore_codex.dat`)

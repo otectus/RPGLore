@@ -1,11 +1,13 @@
 package com.rpglore.lore;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.rpglore.codex.CodexColorUtil;
 import com.rpglore.codex.LoreCodexClientHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.screens.inventory.BookViewScreen;
+import net.minecraft.client.gui.screens.inventory.PageButton;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -22,7 +24,10 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Custom book screen that prepends an auto-generated title page before the
@@ -54,8 +59,23 @@ public class LoreBookScreen extends BookViewScreen {
 
     // --- Title page layout ---
     private static final float TITLE_SCALE = 1.5f;
-    private static final String ORNAMENT = "* * *";
     private static final String ELLIPSIS = "...";
+
+    // --- Page button sprite UVs in LORE_BOOK_TEXTURE ---
+    private static final int PAGE_BTN_W = 23;
+    private static final int PAGE_BTN_H = 13;
+    private static final int PAGE_BTN_FWD_V = 192;
+    private static final int PAGE_BTN_BACK_V = 205;
+
+    // --- Deep manuscript ink & ornamental accent palette ---
+    private static final int COLOR_PAGE_INK = 0xFF1A110B;
+    private static final int COLOR_PAGE_NUMBER = 0xFF2A1D14;
+    private static final int COLOR_FRAME_OUTER = 0x424A3420;
+    private static final int COLOR_FRAME_CORNER = 0x854A3420;
+    private static final int COLOR_FRAME_GOLD = 0xA09A6B1C;
+    private static final int COLOR_RULE = 0x405A4028;
+    private static final int COLOR_LINK_HOVER_BG = 0x1A6B4C2A;
+    private static final int COLOR_LINK_ACCENT = 0xA026445E;
 
     // --- Book metadata (extracted from NBT) ---
     private final String bookTitle;
@@ -86,17 +106,19 @@ public class LoreBookScreen extends BookViewScreen {
         if (tag != null) {
             this.bookTitle = tag.getString("title");
             this.bookAuthor = tag.getString("author");
-            this.titleColorRgb = parseHexColor(
+            int rawTitleRgb = parseHexColor(
                     tag.contains("lore_title_color") ? tag.getString("lore_title_color") : null,
                     ChatFormatting.YELLOW);
-            this.authorColorRgb = parseHexColor(
+            int rawAuthorRgb = parseHexColor(
                     tag.contains("lore_author_color") ? tag.getString("lore_author_color") : null,
                     ChatFormatting.DARK_GRAY);
+            this.titleColorRgb = CodexColorUtil.ensureParchmentContrast(rawTitleRgb);
+            this.authorColorRgb = CodexColorUtil.ensureParchmentContrast(rawAuthorRgb);
         } else {
             this.bookTitle = "";
             this.bookAuthor = "";
-            this.titleColorRgb = 0xFFFF55;
-            this.authorColorRgb = 0x555555;
+            this.titleColorRgb = CodexColorUtil.ensureParchmentContrast(0xFFFF55);
+            this.authorColorRgb = CodexColorUtil.ensureParchmentContrast(0x555555);
         }
     }
 
@@ -147,18 +169,51 @@ public class LoreBookScreen extends BookViewScreen {
         // Draw our custom book texture for all pages
         graphics.blit(LORE_BOOK_TEXTURE, bookLeft, bookTop, 0, 0, IMAGE_WIDTH, IMAGE_WIDTH);
 
+        Style hoveredStyle = null;
+        int hoveredLine = -1;
         if (trackedPage == 0) {
             renderTitlePage(graphics, bookLeft, bookTop);
         } else {
-            renderContentPage(graphics, bookLeft, bookTop);
-            // Hover tooltips for page components (title page has no clickable text)
-            graphics.renderComponentHoverEffect(this.font,
-                    getClickedComponentStyleAt(mouseX, mouseY), mouseX, mouseY);
+            ensurePageCache();
+            hoveredLine = getLineIndexAt(mouseX, mouseY);
+            hoveredStyle = getClickedComponentStyleAt(mouseX, mouseY);
+            renderContentPage(graphics, bookLeft, bookTop, hoveredStyle, hoveredLine);
         }
 
-        // Render widgets (navigation buttons, Done button) on top
+        // Render widgets (custom dark-ink page arrows, vanilla Done button) on top
         for (Renderable widget : this.renderables) {
-            widget.render(graphics, mouseX, mouseY, partialTick);
+            if (widget instanceof PageButton pageBtn) {
+                if (pageBtn.visible) {
+                    boolean hovered = pageBtn.isFocused()
+                            || (mouseX >= pageBtn.getX() && mouseX < pageBtn.getX() + pageBtn.getWidth()
+                            && mouseY >= pageBtn.getY() && mouseY < pageBtn.getY() + pageBtn.getHeight());
+                    boolean forward = pageBtn.getX() > bookLeft + IMAGE_WIDTH / 2;
+                    int u = hovered ? PAGE_BTN_W : 0;
+                    int v = forward ? PAGE_BTN_FWD_V : PAGE_BTN_BACK_V;
+                    graphics.blit(LORE_BOOK_TEXTURE, pageBtn.getX(), pageBtn.getY(),
+                            u, v, PAGE_BTN_W, PAGE_BTN_H);
+                }
+            } else {
+                widget.render(graphics, mouseX, mouseY, partialTick);
+            }
+        }
+
+        // Hover tooltips rendered last so they never clip behind widgets
+        if (trackedPage > 0 && hoveredStyle != null) {
+            if (hoveredStyle.getHoverEvent() != null) {
+                graphics.renderComponentHoverEffect(this.font, hoveredStyle, mouseX, mouseY);
+            } else if (hoveredStyle.getClickEvent() != null
+                    && hoveredStyle.getClickEvent().getAction() == ClickEvent.Action.CHANGE_PAGE) {
+                int target = BookTextLayout.changePageTarget(
+                        hoveredStyle.getClickEvent().getValue(), wrappedAccess.getPageCount());
+                if (target > 0) {
+                    int totalContentPages = Math.max(wrappedAccess.getPageCount() - 1, 1);
+                    graphics.renderTooltip(this.font,
+                            Component.translatable("book.pageIndicator", target, totalContentPages)
+                                    .withStyle(ChatFormatting.GOLD),
+                            mouseX, mouseY);
+                }
+            }
         }
     }
 
@@ -167,6 +222,20 @@ public class LoreBookScreen extends BookViewScreen {
         int textY = bookTop + PAGE_TEXT_Y_OFFSET;
         int textCenterX = textX + TEXT_WIDTH / 2;
         int textCenterY = textY + TEXT_HEIGHT / 2;
+
+        // Delicate ornamental bookplate frame
+        int frameLeft = bookLeft + 32;
+        int frameRight = bookLeft + 154;
+        int frameTop = bookTop + 14;
+        int frameBottom = bookTop + 151;
+        graphics.fill(frameLeft, frameTop, frameRight, frameTop + 1, COLOR_FRAME_OUTER);
+        graphics.fill(frameLeft, frameBottom - 1, frameRight, frameBottom, COLOR_FRAME_OUTER);
+        graphics.fill(frameLeft, frameTop + 1, frameLeft + 1, frameBottom - 1, COLOR_FRAME_OUTER);
+        graphics.fill(frameRight - 1, frameTop + 1, frameRight, frameBottom - 1, COLOR_FRAME_OUTER);
+        drawCornerBracket(graphics, frameLeft + 2, frameTop + 2, 1, 1);
+        drawCornerBracket(graphics, frameRight - 3, frameTop + 2, -1, 1);
+        drawCornerBracket(graphics, frameLeft + 2, frameBottom - 3, 1, -1);
+        drawCornerBracket(graphics, frameRight - 3, frameBottom - 3, -1, -1);
 
         PoseStack pose = graphics.pose();
 
@@ -198,8 +267,9 @@ public class LoreBookScreen extends BookViewScreen {
             float lineHeight = 9 * effectiveScale;
             // The last line keeps the vertical position a single-line title has
             // always used, so the ornament and author below stay put.
-            float firstLineY = (textCenterY - 20) - (lines.size() - 1) * lineHeight;
+            float firstLineY = (textCenterY - 22) - (lines.size() - 1) * lineHeight;
 
+            int opaqueTitleColor = 0xFF000000 | titleColorRgb;
             for (int i = 0; i < lines.size(); i++) {
                 Component lineComp = Component.literal(lines.get(i)).withStyle(titleStyle);
                 float lineWidth = this.font.width(lineComp) * effectiveScale;
@@ -207,27 +277,34 @@ public class LoreBookScreen extends BookViewScreen {
                 pose.pushPose();
                 pose.translate(textCenterX - lineWidth / 2.0f, firstLineY + i * lineHeight, 0);
                 pose.scale(effectiveScale, effectiveScale, 1.0f);
-                graphics.drawString(this.font, lineComp, 0, 0, titleColorRgb, false);
+                graphics.drawString(this.font, lineComp, 0, 0, opaqueTitleColor, false);
                 pose.popPose();
             }
         }
 
-        // --- Ornament separator ---
-        Component ornament = Component.literal(ORNAMENT)
-                .withStyle(ChatFormatting.DARK_GRAY);
-        int ornamentWidth = this.font.width(ornament);
+        // --- Ornamental diamond fleuron divider ---
         int ornamentY = textCenterY + 2;
-        graphics.drawString(this.font, ornament,
-                textCenterX - ornamentWidth / 2, ornamentY, 0x555555, false);
+        int divY = ornamentY + 4;
+        graphics.fill(textCenterX - 34, divY, textCenterX - 22, divY + 1, 0x384A3420);
+        graphics.fill(textCenterX - 22, divY, textCenterX - 5, divY + 1, 0x784A3420);
+        graphics.fill(textCenterX + 6, divY, textCenterX + 23, divY + 1, 0x784A3420);
+        graphics.fill(textCenterX + 23, divY, textCenterX + 35, divY + 1, 0x384A3420);
+        graphics.fill(textCenterX - 9, divY, textCenterX - 8, divY + 1, COLOR_FRAME_CORNER);
+        graphics.fill(textCenterX + 9, divY, textCenterX + 10, divY + 1, COLOR_FRAME_CORNER);
+        for (int dy = -2; dy <= 2; dy++) {
+            int span = 2 - Math.abs(dy);
+            graphics.fill(textCenterX - span, divY + dy, textCenterX + span + 1, divY + dy + 1, 0xB84A3420);
+        }
+        graphics.fill(textCenterX, divY, textCenterX + 1, divY + 1, 0xD0A67828);
 
-        // --- Author (normal size, bold, centered, wrapped to the page width) ---
+        // --- Author (regular weight, centered, deep sepia ink) ---
         if (!bookAuthor.isEmpty()) {
-            Style authorStyle = Style.EMPTY.withBold(true).withColor(TextColor.fromRgb(authorColorRgb));
+            Style authorStyle = Style.EMPTY.withColor(TextColor.fromRgb(authorColorRgb));
             Component authorComp = Component.translatable("book.byAuthor", bookAuthor).withStyle(authorStyle);
 
             int authorY = ornamentY + 14;
-            // Never draw below the page's text area (textY + TEXT_HEIGHT)
-            int maxAuthorLines = Math.max((textY + TEXT_HEIGHT - authorY) / this.font.lineHeight, 1);
+            // Never draw below the page frame
+            int maxAuthorLines = Math.max((frameBottom - 6 - authorY) / this.font.lineHeight, 1);
 
             List<FormattedText> split = this.font.getSplitter().splitLines(authorComp, TEXT_WIDTH, authorStyle);
             List<String> lines = new ArrayList<>(maxAuthorLines);
@@ -243,47 +320,134 @@ public class LoreBookScreen extends BookViewScreen {
                 lines.set(last, this.font.plainSubstrByWidth(lines.get(last), room) + ELLIPSIS);
             }
 
+            int opaqueAuthorColor = 0xFF000000 | authorColorRgb;
             for (int i = 0; i < lines.size(); i++) {
                 Component lineComp = Component.literal(lines.get(i)).withStyle(authorStyle);
                 int lineWidth = this.font.width(lineComp);
                 graphics.drawString(this.font, lineComp,
-                        textCenterX - lineWidth / 2, authorY + i * this.font.lineHeight, authorColorRgb, false);
+                        textCenterX - lineWidth / 2, authorY + i * this.font.lineHeight, opaqueAuthorColor, false);
             }
         }
     }
 
-    /**
-     * Renders a content page (page 1+) using the same layout as vanilla's
-     * BookViewScreen.render(), but with our custom texture already drawn.
-     */
-    private void renderContentPage(GuiGraphics graphics, int bookLeft, int bookTop) {
-        // Rebuild line cache if page changed
+    private void drawCornerBracket(GuiGraphics graphics, int x, int y, int sx, int sy) {
+        for (int k = 0; k < 5; k++) {
+            int px = x + k * sx;
+            int py = y + k * sy;
+            graphics.fill(px, y, px + 1, y + 1, COLOR_FRAME_CORNER);
+            graphics.fill(x, py, x + 1, py + 1, COLOR_FRAME_CORNER);
+        }
+        graphics.fill(x + sx, y + sy, x + sx + 1, y + sy + 1, COLOR_FRAME_GOLD);
+    }
+
+    private void ensurePageCache() {
         if (localCachedPage != trackedPage) {
             FormattedText pageText = wrappedAccess.getPage(trackedPage);
-            cachedLines = this.font.split(pageText, TEXT_WIDTH);
+            List<FormattedCharSequence> rawLines = this.font.split(pageText, TEXT_WIDTH);
+            cachedLines = remapPageLines(rawLines);
             localCachedPage = trackedPage;
         }
+    }
 
-        // Page indicator (e.g. "1 / 3" — offset by -1 so title page isn't counted)
+    private static List<FormattedCharSequence> remapPageLines(List<FormattedCharSequence> rawLines) {
+        if (rawLines.isEmpty()) return Collections.emptyList();
+        Map<Style, Style> styleCache = new HashMap<>();
+        List<FormattedCharSequence> mapped = new ArrayList<>(rawLines.size());
+        for (FormattedCharSequence raw : rawLines) {
+            mapped.add(remapLine(raw, styleCache));
+        }
+        return mapped;
+    }
+
+    private static FormattedCharSequence remapLine(FormattedCharSequence raw, Map<Style, Style> styleCache) {
+        List<FormattedCharSequence> runs = new ArrayList<>();
+        StringBuilder buf = new StringBuilder();
+        Style[] currentStyle = new Style[1];
+
+        raw.accept((index, style, codePoint) -> {
+            if (currentStyle[0] != null && !Objects.equals(style, currentStyle[0]) && buf.length() > 0) {
+                runs.add(FormattedCharSequence.forward(buf.toString(), parchmentStyle(currentStyle[0], styleCache)));
+                buf.setLength(0);
+            }
+            currentStyle[0] = style;
+            buf.appendCodePoint(codePoint);
+            return true;
+        });
+
+        if (buf.length() > 0 && currentStyle[0] != null) {
+            runs.add(FormattedCharSequence.forward(buf.toString(), parchmentStyle(currentStyle[0], styleCache)));
+        }
+        return runs.isEmpty() ? FormattedCharSequence.EMPTY : FormattedCharSequence.composite(runs);
+    }
+
+    private static Style parchmentStyle(Style style, Map<Style, Style> styleCache) {
+        TextColor tc = style.getColor();
+        if (tc == null) return style;
+        return styleCache.computeIfAbsent(style, s -> {
+            int adjusted = CodexColorUtil.ensureParchmentContrast(s.getColor().getValue());
+            return adjusted == s.getColor().getValue() ? s : s.withColor(TextColor.fromRgb(adjusted));
+        });
+    }
+
+    /**
+     * Renders a content page (page 1+) using our custom book texture, adaptive
+     * TOC/prose line spacing, parchment-legible span colors, and link hover cues.
+     */
+    private void renderContentPage(GuiGraphics graphics, int bookLeft, int bookTop,
+                                   @Nullable Style hoveredStyle, int hoveredLine) {
+        ensurePageCache();
+
+        // Page indicator (e.g. "Page 1 of 10" — offset by -1 so title page isn't counted)
         int contentPage = trackedPage - 1;
         int totalContentPages = wrappedAccess.getPageCount() - 1;
         Component pageMsg = Component.translatable("book.pageIndicator",
                 contentPage + 1, Math.max(totalContentPages, 1));
         int pageMsgWidth = this.font.width(pageMsg);
+        int textLeft = bookLeft + PAGE_TEXT_X_OFFSET;
         graphics.drawString(this.font, pageMsg,
-                bookLeft - pageMsgWidth + IMAGE_WIDTH - 44, 18, 0x000000, false);
+                textLeft + TEXT_WIDTH - pageMsgWidth, bookTop + 14, COLOR_PAGE_NUMBER, false);
+
+        // Editorial hairline separating page number from page body
+        graphics.fill(textLeft, bookTop + 25, textLeft + TEXT_WIDTH, bookTop + 26, COLOR_RULE);
+
+        int lineStep = BookTextLayout.lineStep(cachedLines.size(), TEXT_HEIGHT);
+        int maxLines = Math.min(TEXT_HEIGHT / lineStep, cachedLines.size());
+
+        // Highlight clickable link / TOC row on hover before drawing text
+        if (hoveredStyle != null && hoveredStyle.getClickEvent() != null
+                && hoveredLine >= 0 && hoveredLine < maxLines) {
+            int bandY = bookTop + PAGE_TEXT_Y_OFFSET + hoveredLine * lineStep;
+            graphics.fill(textLeft - 3, bandY - 1, textLeft + TEXT_WIDTH + 3, bandY + lineStep - 1,
+                    COLOR_LINK_HOVER_BG);
+            graphics.fill(textLeft - 4, bandY - 1, textLeft - 2, bandY + lineStep - 1,
+                    COLOR_LINK_ACCENT);
+        }
 
         // Draw text lines
-        int maxLines = Math.min(TEXT_HEIGHT / 9, cachedLines.size());
         for (int line = 0; line < maxLines; line++) {
             graphics.drawString(this.font, cachedLines.get(line),
-                    bookLeft + PAGE_TEXT_X_OFFSET, 32 + line * 9, 0x000000, false);
+                    textLeft, bookTop + PAGE_TEXT_Y_OFFSET + line * lineStep, COLOR_PAGE_INK, false);
         }
     }
 
     // ------------------------------------------------------------------
     // Text interaction (hover / click events on page components)
     // ------------------------------------------------------------------
+
+    private int getLineIndexAt(double mouseX, double mouseY) {
+        if (trackedPage == 0 || cachedLines.isEmpty()) return -1;
+
+        int x = Mth.floor(mouseX - (double) ((this.width - IMAGE_WIDTH) / 2) - PAGE_TEXT_X_OFFSET);
+        int y = Mth.floor(mouseY - 2.0D - PAGE_TEXT_Y_OFFSET);
+        if (x < 0 || y < 0 || x > TEXT_WIDTH) return -1;
+
+        int lineStep = BookTextLayout.lineStep(cachedLines.size(), TEXT_HEIGHT);
+        int maxLines = Math.min(TEXT_HEIGHT / lineStep, cachedLines.size());
+        if (y >= lineStep * maxLines) return -1;
+
+        int line = y / lineStep;
+        return line < cachedLines.size() ? line : -1;
+    }
 
     /**
      * Maps a mouse position onto the style of the page text under it, using the
@@ -293,17 +457,11 @@ public class LoreBookScreen extends BookViewScreen {
     @Override
     @Nullable
     public Style getClickedComponentStyleAt(double mouseX, double mouseY) {
-        if (trackedPage == 0 || cachedLines.isEmpty()) return null;
-
+        if (trackedPage == 0) return null;
+        ensurePageCache();
+        int line = getLineIndexAt(mouseX, mouseY);
+        if (line < 0) return null;
         int x = Mth.floor(mouseX - (double) ((this.width - IMAGE_WIDTH) / 2) - PAGE_TEXT_X_OFFSET);
-        int y = Mth.floor(mouseY - 2.0D - PAGE_TEXT_Y_OFFSET);
-        if (x < 0 || y < 0 || x > TEXT_WIDTH) return null;
-
-        int maxLines = Math.min(TEXT_HEIGHT / 9, cachedLines.size());
-        if (y >= 9 * maxLines + maxLines) return null;
-
-        int line = y / 9;
-        if (line >= cachedLines.size()) return null;
         return this.font.getSplitter().componentStyleAtWidth(cachedLines.get(line), x);
     }
 

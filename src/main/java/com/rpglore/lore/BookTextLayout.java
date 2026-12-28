@@ -16,6 +16,12 @@ public final class BookTextLayout {
     /** Floor of {@link #TITLE_SCALE_STEPS}; below this we ellipsize rather than shrink. */
     public static final float MIN_TITLE_SCALE = 0.75f;
 
+    /** Vanilla default line step (px) when a page approaches full vertical density. */
+    public static final int BASE_LINE_HEIGHT = 9;
+
+    /** Roomier line step (px) used on shorter pages and TOCs so underlines breathe. */
+    public static final int MAX_LINE_HEIGHT = 11;
+
     /** Counts how many wrapped lines a title occupies at a given pixel wrap width. */
     @FunctionalInterface
     public interface LineCounter {
@@ -64,6 +70,21 @@ public final class BookTextLayout {
             }
         }
         return MIN_TITLE_SCALE;
+    }
+
+    /**
+     * Chooses vertical line spacing (in pixels) that keeps short pages and
+     * underlined table-of-contents lists legible while preserving full capacity
+     * on dense 13–14 line pages.
+     */
+    public static int lineStep(int lineCount, int textHeight) {
+        if (lineCount <= 0) return BASE_LINE_HEIGHT;
+        for (int step = MAX_LINE_HEIGHT; step > BASE_LINE_HEIGHT; step--) {
+            if (lineCount * step <= textHeight) {
+                return step;
+            }
+        }
+        return BASE_LINE_HEIGHT;
     }
 
     private static int clamp(int value, int min, int max) {
